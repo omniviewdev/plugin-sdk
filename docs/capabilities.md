@@ -77,8 +77,23 @@ The `capabilities` list of `plugin.yaml` takes only the names of [`pkg/types/cap
 | `themes` | data |
 | `checks` | data |
 | `agent` | data |
+| `views` | data |
 | `signals` | backend |
 <!-- capability-names:end -->
+
+### The `views` capability
+
+A plugin may ship view files: the Overview of a type, written as data ([Check a view](ov.md#check-a-view)). It declares the `views` capability and a `views:` key that lists the files:
+
+```yaml
+capabilities: [views]
+views:
+  files: [views/nodepool.yaml]
+```
+
+The capability and the key go together. Each path is relative, canonical and slash-separated and ends in `.yaml` or `.yml`; there are at most 16, and no two are the same after case folding. `ov plugin pack`, `verify` and `check` hold the files to their format (rule `K010`). The capability is a data capability, and a data-only plugin that declares it cannot also declare `requires.connections`.
+
+An app released before this name existed refuses a plugin that declares it, so name the first app that reads view files in `min_ide_version`. `ov plugin check` warns where it is missing, and where a file under `views/` is not named.
 
 ### The `agent` capability
 

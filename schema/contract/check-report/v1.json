@@ -285,6 +285,11 @@
           "type": "integer",
           "minimum": 1
         },
+        "path": {
+          "type": "string",
+          "pattern": "^/",
+          "maxLength": 256
+        },
         "message": {
           "type": "string",
           "minLength": 1

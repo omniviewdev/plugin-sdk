@@ -1,0 +1,5 @@
+id: acme-views
+version: 0.2.0
+capabilities: [checks]
+checks: {packs: [checks/a.yaml]}
+views: {files: [views/a.yaml]}

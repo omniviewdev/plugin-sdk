@@ -32,6 +32,7 @@ func rows() []testRow {
 		{name: "themes", data: true},
 		{name: "checks", data: true},
 		{name: "agent", data: true},
+		{name: "views", data: true},
 		{name: "signals", backend: true},
 	}
 }
@@ -43,9 +44,6 @@ func TestCapabilitySignalsIsABackendCapability(t *testing.T) {
 	require.True(t, parsed.IsBackend(), "a signals provider is served by a plugin process")
 	require.False(t, parsed.IsData())
 	require.True(t, capability.HasBackend([]string{"signals"}))
-	names := capability.Names()
-	require.Equal(t, "signals", names[len(names)-1], "the row is the last one")
-	require.Len(t, names, 14)
 	require.NoError(t, capability.Validate([]string{"signals", "log.v2"}), "it is declared beside the log capabilities")
 }
 

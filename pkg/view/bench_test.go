@@ -18,7 +18,7 @@ func BenchmarkCheckAFileAtItsLimits(b *testing.B) {
 	files := []view.File{{Name: "a.yaml", Data: []byte(data)}}
 	b.ReportAllocs()
 	for b.Loop() {
-		if _, issues := view.Check(files); len(issues) > 0 {
+		if _, issues := view.Check("", files); len(issues) > 0 {
 			b.Fatal(issues)
 		}
 	}

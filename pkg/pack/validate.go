@@ -1,6 +1,7 @@
 package pack
 
 import (
+	"cmp"
 	"errors"
 	"io/fs"
 	"os"
@@ -14,6 +15,7 @@ import (
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	"github.com/omniviewdev/plugin-sdk/pkg/theme"
+	"github.com/omniviewdev/plugin-sdk/pkg/view"
 	"github.com/omniviewdev/plugin-sdk/pkg/visuals"
 )
 
@@ -112,6 +114,32 @@ func (c *collector) checks(meta *config.PluginMeta) error {
 	findings := make([]contract.Finding, len(issues))
 	for i, issue := range issues {
 		findings[i] = contract.DataFileInvalid(names[packOf(issue, packs)], issue)
+	}
+	return &InvalidError{Findings: findings}
+}
+
+// views holds the view files that the manifest declares to their format, together: a plugin has one view of a type.
+func (c *collector) views(meta *config.PluginMeta) error {
+	if meta.Views == nil {
+		return nil
+	}
+	files := make([]view.File, len(meta.Views.Files))
+	for i, name := range meta.Views.Files {
+		data, err := c.declared(name, view.MaxFileBytes)
+		if err != nil {
+			return err
+		}
+		files[i] = view.File{Name: name, Data: data}
+		c.add(name, data)
+	}
+	_, issues := view.Check(meta.ID, files)
+	if len(issues) == 0 {
+		return nil
+	}
+	findings := make([]contract.Finding, len(issues))
+	for i, issue := range issues {
+		// The line that counts the issues that were left out is of no one file.
+		findings[i] = contract.DataFileInvalid(cmp.Or(issue.File, manifestName), issue)
 	}
 	return &InvalidError{Findings: findings}
 }

@@ -25,6 +25,7 @@ package view
 import (
 	"strings"
 
+	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/signals/unit"
 )
@@ -43,7 +44,7 @@ const (
 	// MaxSetBytes is the most bytes of all the view files of a plugin.
 	MaxSetBytes = 256 << 10
 	// MaxViews is the most view files of a plugin.
-	MaxViews = 16
+	MaxViews = config.MaxViewFiles
 	// MaxSections is the most sections of a view.
 	MaxSections = 16
 	// MaxRows is the most rows of a facts section and the most items of a meters section.

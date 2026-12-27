@@ -187,7 +187,7 @@ func check(paths []string, object string, wholeValues bool) (report, error) {
 		}
 		sample.WholeValues = wholeValues
 	}
-	results, issues := view.Check(files)
+	results, issues := view.Check("", files)
 	out := report{Findings: []finding{}, Views: len(files)}
 	for _, issue := range issues {
 		out.add(issue)

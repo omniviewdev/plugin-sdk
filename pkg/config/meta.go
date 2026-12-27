@@ -53,6 +53,9 @@ type PluginMeta struct {
 	Visuals *VisualsSpec `json:"visuals,omitempty" yaml:"visuals,omitempty"`
 	// Checks lists declarative check packs evaluated by the host.
 	Checks *ChecksSpec `json:"checks,omitempty" yaml:"checks,omitempty"`
+	// Views lists the view files the plugin ships: the Overview of a type, written as data. It needs the views
+	// capability, and the capability needs it.
+	Views *ViewsSpec `json:"views,omitempty" yaml:"views,omitempty"`
 	// Themes lists declarative appearance theme families, separate from Accent branding.
 	Themes *ThemesSpec `json:"themes,omitempty" yaml:"themes,omitempty"`
 	// Agent lists the instructions, prompts and skills the plugin ships for
@@ -118,7 +121,11 @@ func (m *PluginMeta) validateDataDeclarationsAt() (string, error) {
 	if err := m.Agent.validate(hasAgent, m.ID); err != nil {
 		return "agent", err
 	}
-	if !hasThemes && !hasChecks && !hasAgent {
+	hasViews := m.hasCapability(capability.Views)
+	if err := m.Views.validate(hasViews); err != nil {
+		return "views", err
+	}
+	if !hasThemes && !hasChecks && !hasAgent && !hasViews {
 		return "", nil
 	}
 
@@ -128,6 +135,8 @@ func (m *PluginMeta) validateDataDeclarationsAt() (string, error) {
 			return pathRequiresConnections, errors.New("data-only themes cannot declare requires.connections")
 		case hasChecks:
 			return pathRequiresConnections, errors.New("data-only checks cannot declare requires.connections")
+		case hasViews:
+			return pathRequiresConnections, errors.New("data-only views cannot declare requires.connections")
 		default:
 			return pathRequiresConnections, errors.New("data-only agent cannot declare requires.connections")
 		}
@@ -283,6 +292,10 @@ func checkDeclarationShapes(node *yaml.Node) error {
 			if value.Kind != yaml.MappingNode {
 				return errors.New("checks must contain only a packs list")
 			}
+		case "views":
+			if value.Kind != yaml.MappingNode {
+				return errViewsShape
+			}
 		case "agent":
 			if err := checkAgentShape(value); err != nil {
 				return err
@@ -387,7 +400,7 @@ func (m *PluginMeta) decodeManifest(node *yaml.Node) error {
 	}
 	type plain PluginMeta
 	next := plain(*m)
-	next.Capabilities, next.Checks, next.Themes, next.Roles, next.Agent = nil, nil, nil, nil, nil
+	next.Capabilities, next.Checks, next.Themes, next.Roles, next.Agent, next.Views = nil, nil, nil, nil, nil, nil
 	// yaml.v3 replaces slices but fills existing mappings in place. Keep their
 	// defaults without writing through to m before decoding and Load validation succeed.
 	next.Author = copyYAMLMapping(m.Author)
@@ -430,6 +443,7 @@ func (m *PluginMeta) UnmarshalJSON(data []byte) error {
 		Theme     json.RawMessage              `json:"theme"`
 		Checks    checksJSONField              `json:"checks,case:strict"`
 		Agent     agentJSONField               `json:"agent"`
+		Views     viewsJSONField               `json:"views,case:strict"`
 		Telemetry telemetryJSONField           `json:"telemetry,case:strict"`
 		Themes    themeJSONField[*ThemesSpec]  `json:"themes"`
 		Roles     themeJSONField[[]PluginRole] `json:"roles"`
@@ -441,7 +455,7 @@ func (m *PluginMeta) UnmarshalJSON(data []byte) error {
 		return errors.New(retiredKeys["theme"].sentence)
 	}
 	next.Checks, next.Themes, next.Roles = wire.Checks.value, wire.Themes.value, wire.Roles.value
-	next.Agent = wire.Agent.value
+	next.Agent, next.Views = wire.Agent.value, wire.Views.value
 	if wire.Telemetry.seen {
 		next.Telemetry = wire.Telemetry.value
 	}

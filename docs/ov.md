@@ -179,7 +179,7 @@ An archive may be 1 GiB, compressed and not, and hold 16,384 entries of regular 
 
 ## Check a view
 
-A view file is the Overview of one type of object, written as data in YAML: no code, no Node, no backend. `ov view check` says whether a file holds to the format, and what a sample object has at each of its paths. No Omniview release reads view files yet, and `plugin.yaml` cannot name them yet.
+A view file is the Overview of one type of object, written as data in YAML: no code, no Node, no backend. `ov view check` says whether a file holds to the format, and what a sample object has at each of its paths. A plugin [names its view files in `plugin.yaml`](capabilities.md#the-views-capability). No Omniview release reads view files yet.
 
 ```yaml
 # yaml-language-server: $schema=view.schema.json

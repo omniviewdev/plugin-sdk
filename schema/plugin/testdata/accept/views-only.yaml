@@ -1,0 +1,15 @@
+# A plugin that ships a view file and nothing that runs: data-only.
+id: acme-views
+version: 0.2.0
+name: Widget views
+description: The Overview of a widget.
+repository: https://github.com/acme/views
+website: https://acme.test/views
+maintainers:
+  - name: Acme
+    email: plugins@acme.test
+capabilities: [views]
+min_ide_version: 0.40.0
+views:
+  files:
+    - views/widget.yaml

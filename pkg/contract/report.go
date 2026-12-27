@@ -33,8 +33,11 @@ type Finding struct {
 	Item     string   `json:"item,omitempty"`
 	File     string   `json:"file,omitempty"`
 	Line     int      `json:"line,omitempty"`
-	Message  string   `json:"message"`
-	Hint     string   `json:"hint,omitempty"`
+	// Path is the place in File as an RFC 6901 pointer, where the rules of the file say one, such as
+	// /sections/1/rows/1/label.
+	Path    string `json:"path,omitempty"`
+	Message string `json:"message"`
+	Hint    string `json:"hint,omitempty"`
 }
 
 // Target is the build that the plugin was checked against: the build record of the index that was used.

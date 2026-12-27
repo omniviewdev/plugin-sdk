@@ -118,7 +118,9 @@ func CheckData(dir string) error {
 		}
 		return c.icon(meta)
 	}
-	for _, step := range []func(*config.PluginMeta) error{c.themes, c.checks, c.visuals, c.agent, icon, c.documents} {
+	for _, step := range []func(*config.PluginMeta) error{
+		c.themes, c.checks, c.views, c.visuals, c.agent, icon, c.documents,
+	} {
 		if err = step(&meta); err != nil {
 			return err
 		}
@@ -138,7 +140,7 @@ func Collect(src Source) (Package, error) {
 		return Package{}, err
 	}
 	for _, step := range []func(*config.PluginMeta) error{
-		c.themes, c.checks, c.visuals, c.agent, c.icon, c.documents, c.ui, c.binary,
+		c.themes, c.checks, c.views, c.visuals, c.agent, c.icon, c.documents, c.ui, c.binary,
 	} {
 		if err = step(&meta); err != nil {
 			return Package{}, err

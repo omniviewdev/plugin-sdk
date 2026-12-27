@@ -2853,12 +2853,12 @@
     {
       "id": "sdk/capabilities@1",
       "native": "CapabilitiesMajor",
-      "revision": 0,
+      "revision": 1,
       "kind": [
         "enum"
       ],
       "direction": "produced",
-      "digest": "sha256:e8299297aef4e501f91a409fe2e2a9904283587b3b27fde36cefcbe7b592dacd",
+      "digest": "sha256:9630bb35b4d95c6537c31c58d233e649225be072ab2503149bc1fb8fe4c73dae",
       "items": [
         {
           "key": "capability:agent",
@@ -2913,6 +2913,10 @@
           "since": 0
         },
         {
+          "key": "capability:views",
+          "since": 1
+        },
+        {
           "key": "capability:visuals",
           "since": 0
         }
@@ -2921,12 +2925,12 @@
     {
       "id": "sdk/manifest@1",
       "native": "ManifestMajor",
-      "revision": 4,
+      "revision": 5,
       "kind": [
         "schema"
       ],
       "direction": "produced",
-      "digest": "sha256:95f6ccf94053f6a9c463dc378ab77ac4bff484f0c6a7b4044c9afb3071d061da",
+      "digest": "sha256:d09cc59d8dea34774288d693cc62dfd58b4dd0da0e1e50f6fae474550b7afef2",
       "items": [
         {
           "key": "key:accent",
@@ -3291,6 +3295,14 @@
         {
           "key": "key:version",
           "since": 0
+        },
+        {
+          "key": "key:views",
+          "since": 5
+        },
+        {
+          "key": "key:views.files",
+          "since": 5
         },
         {
           "key": "key:visuals",

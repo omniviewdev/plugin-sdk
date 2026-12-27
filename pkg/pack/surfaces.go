@@ -47,7 +47,7 @@ func capabilitySurfaces(name capability.Capability) []string {
 		return []string{"sdk/settings"}
 	case capability.Signals:
 		return []string{"sdk/signals"}
-	case capability.UI, capability.Visuals, capability.Themes, capability.Checks, capability.Agent:
+	case capability.UI, capability.Visuals, capability.Themes, capability.Checks, capability.Agent, capability.Views:
 	}
 	return nil
 }

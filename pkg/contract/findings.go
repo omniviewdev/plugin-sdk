@@ -14,6 +14,8 @@ const (
 
 	maxCapabilityBytes = 64
 	maxFieldPathBytes  = 128
+	// maxPointerBytes is the most bytes of the pointer of a finding.
+	maxPointerBytes = 256
 )
 
 // FactsMismatch is K005: the archive disagrees with its contract.json. field names the member of the facts that does,
@@ -46,6 +48,13 @@ func CapabilityMismatch(capability string) Finding {
 	}
 	finding.Message = sentence("K006", "capability", name)
 	return finding
+}
+
+// pointed is what a value-free problem has in addition where it names its place by an RFC 6901 pointer and says what
+// to write there: view.Issue does.
+type pointed interface {
+	// Place returns the pointer, or "", and the fix, or "".
+	Place() (string, string)
 }
 
 // valueFree is what a problem of a validator has when it declares that its path and sentence hold nothing that the
@@ -88,6 +97,15 @@ func DataFileInvalid(file string, problem any) Finding {
 		return finding
 	}
 	finding.Line = max(line, 0)
+	if at, placed := declared.(pointed); placed {
+		pointer, fix := at.Place()
+		if strings.HasPrefix(pointer, "/") && printableASCII(pointer, maxPointerBytes) {
+			finding.Path, path = pointer, pointer
+		}
+		if printableASCII(fix, maxSentenceBytes) {
+			finding.Hint = fix
+		}
+	}
 	if path == "" {
 		finding.Message = name + ": " + message
 	} else {

@@ -15,6 +15,7 @@ import (
 	"syscall"
 
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	"github.com/omniviewdev/plugin-sdk/pkg/pack"
 )
 
@@ -101,6 +102,7 @@ func (c *checker) checkManifest() outcome {
 			"The manifest declares a backend and pkg/ holds no main package.")
 	}
 	c.checkData(StageManifest)
+	c.checkViews()
 	c.checkOwners()
 	return ran
 }
@@ -112,7 +114,7 @@ func (c *checker) checkData(stage string) {
 	switch {
 	case errors.As(err, &refused):
 		for _, f := range refused.Findings {
-			c.fail(stage, f.Rule, f.File, f.Line, f.Message)
+			c.forward(stage, contract.SeverityError, f)
 		}
 	case err != nil:
 		c.fail(stage, RuleManifest, "", 0, c.relative(err.Error()))
