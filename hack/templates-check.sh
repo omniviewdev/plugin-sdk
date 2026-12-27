@@ -4,7 +4,27 @@
 # the npm registry. The SDK tree is not written to.
 #
 #   bash hack/templates-check.sh
+#
+# The release check (hack/release.sh) also asks whether an app build has everything that the new plugin uses:
+#
+#   bash hack/templates-check.sh --app <version of @omniviewdev/runtime> [--pins <version>]
+#
+# --app takes the contract index of that runtime from npm. --pins makes the plugin with another version of the
+# @omniviewdev packages than the template has, which the release is about to write.
 set -euo pipefail
+
+app='' pins=''
+while [ $# -gt 0 ]; do
+	case $1 in
+	--app) app=$2 ;;
+	--pins) pins=$2 ;;
+	*)
+		echo "templates-check: unknown argument $1" >&2
+		exit 2
+		;;
+	esac
+	shift 2
+done
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 work=$(mktemp -d)
@@ -15,8 +35,18 @@ cd "$work"
 
 # The id is the name of a package that the app shares, and the name has to be quoted in YAML and in TypeScript: a new
 # plugin of neither may break.
-./ov plugin new react --name "Ann's \"notes\": React"
-cd react/ui
+if [ -z "$pins" ]; then
+	./ov plugin new react --name "Ann's \"notes\": React"
+	cd react/ui
+else
+	./ov plugin new react --name "Ann's \"notes\": React" --no-install
+	cd react/ui
+	for package in kit runtime vite-plugin; do
+		sed "s|\(\"@omniviewdev/$package\": \)\"[^\"]*\"|\1\"$pins\"|" package.json >package.json.new
+		mv package.json.new package.json
+	done
+	pnpm install --no-frozen-lockfile
+fi
 
 pnpm run typecheck
 pnpm run test
@@ -32,5 +62,21 @@ done
 cd ..
 ../ov plugin pack --version 0.1.0
 ../ov plugin verify dist/react.tar.gz
+
+if [ -n "$app" ]; then
+	npm pack "@omniviewdev/runtime@$app" --pack-destination "$work" --loglevel=error >/dev/null
+	mkdir "$work/app"
+	tar -xzf "$work"/omniviewdev-runtime-*.tgz -C "$work/app" package/dist/contract
+	# verify ends with 1 when the verdict is fail: what decides is the fit.
+	report=$(../ov plugin verify dist/react.tar.gz --host "$work/app/package/dist/contract" --host-sdk "$root" --format json) || true
+	case $report in
+	*'"fit": "fits"'*) echo "templates-check: the app build of @omniviewdev/runtime@$app has what the plugin uses" ;;
+	*)
+		printf '%s\n' "$report" >&2
+		echo "templates-check: a new plugin does not fit the app build of @omniviewdev/runtime@$app" >&2
+		exit 1
+		;;
+	esac
+fi
 
 echo "templates-check: ov plugin new makes a plugin that installs, type-checks, tests, builds and packs"

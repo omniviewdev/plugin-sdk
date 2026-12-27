@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -30,6 +31,8 @@ type commands struct {
 	// lintExit is how buf lint ends: 0 as buf does (100 with findings, success without), a status to end with it, -1
 	// for success whatever was written, -2 for a program that was killed.
 	lintExit int
+	// views is what npm view answers for a package, where it is not the answer of a day-old nightly.
+	views map[string]string
 }
 
 // exitError is the error of a program that exited with a status.
@@ -82,6 +85,14 @@ func (c *commands) tools() release.ProtoTools {
 				if strings.HasPrefix(line, prefix) {
 					return err
 				}
+			}
+			if strings.HasPrefix(line, "npm view ") {
+				answer, set := c.views[args[1]]
+				if !set {
+					answer = view("0.36.0", nightly, time.Now().Add(-24*time.Hour), nightly, "0.36.0")
+				}
+				_, _ = io.WriteString(stdout, answer)
+				return nil
 			}
 			if strings.HasPrefix(line, "buf lint") {
 				return c.lint(stdout, strings.Contains(line, ".git#tag="))

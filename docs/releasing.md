@@ -39,20 +39,22 @@ A dry run (no flag) prints what it would do and changes nothing: no file, no ref
    metadata, no leading zero, nothing a shell could read as more);
 2. a tree with uncommitted or untracked files;
 3. a branch that is not `main`;
-4. a `main` that is not exactly `origin/main` (it fetches `origin main` and the tags, and nothing else uses the network);
+4. a `main` that is not exactly `origin/main` (it fetches `origin main` and the tags);
 5. no release tag, or a `--previous` that is not a release tag of the repository;
 6. a version that is not above the latest release tag (the highest of all of them);
 7. a surface major that moved since the latest tag (a bump, a removal, a second major beside the first) under a version
    that does not break. The breaking level is the major from 1.0.0 and the minor in 0.x, as semver has it for the SDK
    today: a moved major needs at least the next minor. This is always judged against the latest tag; `--previous` only
    names the tag that the CHANGELOG section compares with and cannot make a moved major pass;
-8. the whole `proto-check` against the latest tag, before anything is written or printed: a new lint finding, a wire
+8. a UI template whose pinned version is gone, old or does not fit the newest app build (see
+   [The UI template](#the-ui-template)), or an `npm` that does not say what it holds;
+9. the whole `proto-check` against the latest tag, before anything is written or printed: a new lint finding, a wire
    break, a failing contract rule, or a `buf`, `apidiff` or `git` that is missing or does not run. Run
    `hack/proto-check.sh` for the report;
-9. a `--index-out` that is not a new file outside the working tree and the git directory, by an absolute path (a
+10. a `--index-out` that is not a new file outside the working tree and the git directory, by an absolute path (a
    relative one is taken from the current directory), in a folder that is there, never through a link and never over a
    file that exists; a CHANGELOG.md that is not a regular file (a link, a folder);
-10. a CHANGELOG.md that has a section of the version that is not the contract changes of this tree (one that is, written
+11. a CHANGELOG.md that has a section of the version that is not the contract changes of this tree (one that is, written
     by an earlier `--write` and merged, is clear: the script says so and writes nothing).
 
 When clear it prints the CHANGELOG section ("Contract changes": one line per surface that changed, with the old and new
@@ -65,7 +67,7 @@ git push origin v0.60.0
 ```
 
 The tag is annotated, on the exact commit that was checked. **The script never commits, tags or pushes**; there is no flag
-that makes it. `--write` writes the section into `CHANGELOG.md` (above the older sections; the file is created with
+that makes it. `--write` moves the pins of the UI template and writes the section into `CHANGELOG.md` (above the older sections; the file is created with
 its header when it is not there; it is written to a new file that is renamed over the old one), and `--index-out
 <file>` writes the index of the release: `pkg/contract/index.json`
 with `build.version` set to the version and `build.commit` to the commit. The committed index keeps `dev` and no
@@ -76,13 +78,26 @@ artifact to attach to the release.
 
 1. `hack/proto-check.sh` on `main`: fix what it reports, by a pull request.
 2. `hack/release.sh 0.60.0` (dry run): read the section and the refusals.
-3. `hack/release.sh 0.60.0 --write`: commit `CHANGELOG.md` through a pull request and merge it.
+3. `hack/release.sh 0.60.0 --write`: commit `CHANGELOG.md`, and `templates/ui/ui/package.json` if it moved, through a
+   pull request and merge it.
 4. `hack/release.sh 0.60.0 --index-out /tmp/contract-index.json` on the merged `main`, which is `origin/main` again: it
    says the section is already there and prints the tag command for that exact commit. Run the two commands it prints.
 5. Attach `/tmp/contract-index.json` to the release.
 
 ## The UI template
 
-`templates/ui` pins `@omniviewdev/kit`, `@omniviewdev/runtime` and `@omniviewdev/vite-plugin` at one exact version. Before a
-tag, move the three pins to the version of the host release that goes with it (`npm view @omniviewdev/runtime dist-tags`) and
-run `bash hack/templates-check.sh`. CI runs the same script on every pull request.
+`templates/ui`, which `ov plugin new` writes from, pins `@omniviewdev/kit`, `@omniviewdev/runtime` and
+`@omniviewdev/vite-plugin` at one exact version. The packages are published daily, so a pin that is behind does not stop a
+release. `hack/release.sh` refuses a tag when:
+
+- the pinned version is not on npm;
+- it was published more than 30 days ago;
+- a new plugin made with it does not install, type-check, test and build, or uses something that the app build of the
+  newest `@omniviewdev/runtime` does not have (`hack/templates-check.sh --app`, which needs Go, Node and pnpm);
+- `npm` does not say what it holds.
+
+Otherwise it prints one line, which says when the pin is behind. `--write` brings the three pins to the newest of their
+line, checks a plugin made with that version first, and changes nothing else of the file. Merge that through a pull
+request. When the newest cannot be used (it does not fit, npm does not hold it whole, or the three differ there),
+`--write` keeps the pin, judges it as a dry run does, and says why. The line is npm `latest` once all three have a stable release of 0.37.0 or newer under it, and `nightly` until
+then. When it first becomes `latest`, take "nightly" out of `templates/ui/README.md`.

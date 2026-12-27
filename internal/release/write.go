@@ -222,6 +222,16 @@ func settleChangelog(opts Options, plan Plan) (bool, error) {
 	return false, nil
 }
 
+// writePins puts the package.json with the moved pins in the place of the old one.
+func writePins(dir string, template pins) error {
+	tree, err := os.OpenRoot(dir)
+	if err != nil {
+		return fmt.Errorf("release: %w", err)
+	}
+	defer tree.Close()
+	return replaceFile(tree, templatePins, template.updated, template.mode)
+}
+
 // readBounded reads a file of the tree through the limit.
 func readBounded(tree *os.Root, name string) ([]byte, error) {
 	file, err := tree.Open(name)

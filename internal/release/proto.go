@@ -15,7 +15,9 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"time"
 
+	"github.com/omniviewdev/plugin-sdk/internal/childproc"
 	"github.com/omniviewdev/plugin-sdk/internal/contractgen"
 )
 
@@ -27,6 +29,8 @@ const wireJSONConfig = `{"version":"v1","breaking":{"use":["WIRE_JSON"]}}`
 const modulePath = "github.com/omniviewdev/plugin-sdk"
 
 const (
+	// pipeDeadline is how long the output of a program may stay open after it has ended.
+	pipeDeadline = 5 * time.Second
 	// maxOutputTail bounds what a failed command adds to the error: the end of its output.
 	maxOutputTail = 2048
 	// maxLintOutput bounds the lint findings that are read from buf: the tree has a few hundred.
@@ -366,7 +370,9 @@ func runCommand(ctx context.Context, dir string, stdout io.Writer, name string, 
 	cmd.Dir = dir
 	cmd.Env = environment("GOWORK=off")
 	cmd.Stdout, cmd.Stderr = stdout, stdout
-	return cmd.Run()
+	// A deadline ends the program and whatever it started, and a child that holds the output open is not waited for.
+	cmd.WaitDelay = pipeDeadline
+	return childproc.Run(cmd)
 }
 
 // archiveTag unpacks the tree of a tag (git archive) into a new temporary folder. Only regular files and folders are
