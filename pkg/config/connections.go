@@ -21,11 +21,30 @@ type RequiresSpec struct {
 
 // ConnectionExport limits exported operations to resource patterns. A pattern is a selector of package typeselect.
 // "*" lends every type for catalog, get and enumerate, and never for update: an update needs a named type or group
-// beside it.
+// beside it in the same grant.
+//
+// Operations and ResourceTypes are the first grant: each of its operations on each of its types. Grants adds further
+// ones, and an operation of one grant never reaches a type of another. What grants hold of one type adds up.
+// [ConnectionExport.AsGrants] and [ConnectionExport.Pairs] read both: a reader of what is lent uses them and not the
+// fields. A host that does not know grants either refuses the manifest or reads the first grant alone, so it never
+// lends more than the newer one means: keep in the first what an older host is to lend.
 type ConnectionExport struct {
-	Operations    []string `json:"operations" yaml:"operations"`
-	ResourceTypes []string `json:"resource_types" yaml:"resource_types"`
+	Operations    []string           `json:"operations,omitempty"     yaml:"operations,omitempty"`
+	ResourceTypes []string           `json:"resource_types,omitempty" yaml:"resource_types,omitempty"`
+	Grants        []RequirementGrant `json:"grants,omitempty"         yaml:"grants,omitempty"`
 }
+
+// AsGrants is what the export lends as grants: the first block, where it is written, and then Grants. The caller does
+// not write into it.
+func (e ConnectionExport) AsGrants() []RequirementGrant {
+	if e.Grants != nil && e.Operations == nil && e.ResourceTypes == nil {
+		return e.Grants
+	}
+	return append([]RequirementGrant{{Operations: e.Operations, ResourceTypes: e.ResourceTypes}}, e.Grants...)
+}
+
+// Pairs is what the export lends, each pair of an operation and a pattern once, in the order written.
+func (e ConnectionExport) Pairs() []ConnectionPair { return pairsOf(e.AsGrants()) }
 
 // ConnectionRequirement names one owner and what a consumer needs of it: pairs of an operation and a resource type.
 // It is written in one of two forms and never both. Operations and ResourceTypes are one grant: each of its
@@ -63,10 +82,12 @@ func (r ConnectionRequirement) AsGrants() []RequirementGrant {
 }
 
 // Pairs is what the requirement asks for, each pair once, in the order written.
-func (r ConnectionRequirement) Pairs() []ConnectionPair {
+func (r ConnectionRequirement) Pairs() []ConnectionPair { return pairsOf(r.AsGrants()) }
+
+func pairsOf(grants []RequirementGrant) []ConnectionPair {
 	var pairs []ConnectionPair
 	seen := map[ConnectionPair]bool{}
-	for _, grant := range r.AsGrants() {
+	for _, grant := range grants {
 		for _, operation := range grant.Operations {
 			for _, pattern := range grant.ResourceTypes {
 				if pair := (ConnectionPair{Operation: operation, ResourceType: pattern}); !seen[pair] {
@@ -153,11 +174,7 @@ func (m PluginMeta) validateAt() (string, error) {
 		return path, err
 	}
 	if m.Exports != nil && m.Exports.Connections != nil {
-		export := m.Exports.Connections
-		if len(export.ResourceTypes) > maxExportTypes {
-			return pathExportsConnections, fmt.Errorf("an export holds at most %d resource types", maxExportTypes)
-		}
-		if err := validateConnectionLists(export.Operations, export.ResourceTypes, true); err != nil {
+		if err := m.Exports.Connections.validate(); err != nil {
 			return pathExportsConnections, err
 		}
 	}
@@ -165,6 +182,26 @@ func (m PluginMeta) validateAt() (string, error) {
 		return pathRequiresConnections, err
 	}
 	return "", nil
+}
+
+// validate checks every grant of the export.
+func (e ConnectionExport) validate() error {
+	if e.Grants != nil && len(e.Grants) == 0 {
+		return errors.New("connection grants must not be empty")
+	}
+	// Counted before the lists are read: a host compares each asked pair with each type of each grant.
+	types := 0
+	for _, grant := range e.AsGrants() {
+		if types += len(grant.ResourceTypes); types > maxExportTypes {
+			return fmt.Errorf("an export holds at most %d resource types", maxExportTypes)
+		}
+	}
+	for _, grant := range e.AsGrants() {
+		if err := validateConnectionLists(grant.Operations, grant.ResourceTypes, true); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // validateRequires checks the connection requirements of the manifest.
@@ -225,19 +262,21 @@ func patternCovers(pattern, required string) bool {
 // otherwise the patterns of the export that it covers, which are narrower. It is never more than was asked and never
 // more than is exported. The second answer is true where all of what was asked is given.
 func offered(export *ConnectionExport, asked ConnectionPair, rules grantRules) ([]string, bool) {
-	if !slices.Contains(export.Operations, asked.Operation) {
-		return nil, false
-	}
 	var narrower []string
-	for _, pattern := range export.ResourceTypes {
-		if pattern == everyType && (!rules.everyType || asked.Operation == operationUpdate) {
+	for _, grant := range export.AsGrants() {
+		if !slices.Contains(grant.Operations, asked.Operation) {
 			continue
 		}
-		if patternCovers(pattern, asked.ResourceType) {
-			return []string{asked.ResourceType}, true
-		}
-		if patternCovers(asked.ResourceType, pattern) {
-			narrower = append(narrower, pattern)
+		for _, pattern := range grant.ResourceTypes {
+			if pattern == everyType && (!rules.everyType || asked.Operation == operationUpdate) {
+				continue
+			}
+			if patternCovers(pattern, asked.ResourceType) {
+				return []string{asked.ResourceType}, true
+			}
+			if patternCovers(asked.ResourceType, pattern) {
+				narrower = append(narrower, pattern)
+			}
 		}
 	}
 	return narrower, false
