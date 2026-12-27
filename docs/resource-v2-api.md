@@ -793,7 +793,8 @@ ConnectionActions: &resourcev2.ConnectionActionRegistration[Client]{
 			if err != nil {
 				return resourcev2.ActionPlan{}, err
 			}
-			if value, ok := hostconnections.Field(node, "spec", "unschedulable"); ok && value.Bool {
+			value, found := hostconnections.Field(node, "spec", "unschedulable")
+			if found && value.Bool {
 				plan.Skipped = append(plan.Skipped, resourcev2.PlanSkip{Reference: node.Reference, Reason: "Already closed"})
 				continue
 			}
@@ -801,10 +802,15 @@ ConnectionActions: &resourcev2.ConnectionActionRegistration[Client]{
 				plan.Skipped = append(plan.Skipped, resourcev2.PlanSkip{Reference: node.Reference, Reason: "It has no revision"})
 				continue
 			}
+			// add is for a path with no value, replace for one that has another.
+			op := resourcev2.PlanAdd
+			if found {
+				op = resourcev2.PlanReplace
+			}
 			plan.Targets = append(plan.Targets, resourcev2.PlanTarget{
 				Reference: node.Reference, Revision: *node.SourceRevision,
 				Changes: []resourcev2.PlanChange{{
-					Path: "/spec/unschedulable", Op: resourcev2.PlanAdd,
+					Path: "/spec/unschedulable", Op: op,
 					Value: &resourcev2.Value{Kind: "bool", Bool: true},
 				}},
 			})

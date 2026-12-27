@@ -131,6 +131,19 @@ func TestARegistrationPlansWhatAcceptsAndNothingElse(t *testing.T) {
 	}), "a planner that nothing uses")
 }
 
+// statesPlanning states the trait and plans nothing.
+type statesPlanning struct{ resourcev2.Provider }
+
+func (statesPlanning) Features(context.Context) (resourcev2.FeatureSet, error) {
+	return resourcev2.FeatureSet{Traits: []resourcev2.Feature{resourcev2.FeatureActionPlan}}, nil
+}
+
+func TestAProviderThatCannotPlanDoesNotStateIt(t *testing.T) {
+	features, err := resourcev2.DetectFeatures(context.Background(), statesPlanning{})
+	require.NoError(t, err)
+	require.NotContains(t, features.Traits, resourcev2.FeatureActionPlan)
+}
+
 func TestAnActionThatAcceptsObjectsSaysWhatItIs(t *testing.T) {
 	base := func() sdkaction.Descriptor {
 		return sdkaction.Descriptor{

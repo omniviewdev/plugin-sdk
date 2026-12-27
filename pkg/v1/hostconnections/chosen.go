@@ -38,8 +38,11 @@ func Chosen(
 		if resolveErr != nil {
 			return none, resolveErr
 		}
+		// By address alone: an owner answers a read that names another incarnation in its own words, and what is there
+		// now is compared here.
 		record, getErr := client.Get(ctx, owner, target.TargetID, resourcev2.GetRequest{
-			Route: route, Reference: reference, Representation: target.Target.Representation,
+			Route: route, Reference: resourcev2.ResourceReference{Address: reference.Address},
+			Representation: target.Target.Representation,
 		})
 		switch {
 		case resourcev2.ErrorCode(getErr) == "NOT_FOUND":

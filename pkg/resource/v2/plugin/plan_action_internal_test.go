@@ -17,7 +17,18 @@ type planFixture struct {
 	answer *resourcev2.ActionPlan
 }
 
-func newPlanFixture(t *testing.T, announce bool) *planFixture {
+// skipsUnchosen is a provider that answers its own plans and checks none of them.
+type skipsUnchosen struct{ *resourcev2.Controller[string] }
+
+func (p skipsUnchosen) PlanAction(context.Context, resourcev2.ActionRequest) (resourcev2.ActionPlan, error) {
+	return resourcev2.ActionPlan{Skipped: []resourcev2.PlanSkip{{
+		Reference: chosenOf("opaque/type", "b"), Reason: "Already so",
+	}}}, nil
+}
+
+type wrapController = func(*resourcev2.Controller[string]) resourcev2.Provider
+
+func newPlanFixture(t *testing.T, announce bool, wrap ...wrapController) *planFixture {
 	t.Helper()
 	binder := &delegationBinder{}
 	f := &planFixture{
@@ -60,8 +71,12 @@ func newPlanFixture(t *testing.T, announce bool) *planFixture {
 			t.Error(closeErr)
 		}
 	})
+	var provider resourcev2.Provider = controller
+	for _, w := range wrap {
+		provider = w(controller)
+	}
 	s := grpc.NewServer()
-	register(s, controller, nil, binder)
+	register(s, provider, nil, binder)
 	f.client = NewClient(pipe(t, s))
 	if announce {
 		f.client.Announce(resourcev2.FeatureActionPlan)
@@ -168,6 +183,21 @@ func TestAPlanSkipsOnlyWhatWasChosen(t *testing.T) {
 	f.answer.Skipped[0].Reference = chosenOf("opaque/type", "b")
 	_, err := f.client.PlanAction(f.ctx, f.planRequest(node))
 	requireRefusal(t, err, "INTERNAL", "")
+	replaced := chosenOf("opaque/type", "a")
+	other := "uid-later"
+	replaced.Incarnation = &other
+	f.answer.Skipped[0].Reference = replaced
+	_, err = f.client.PlanAction(f.ctx, f.planRequest(node))
+	requireRefusal(t, err, "INTERNAL", "")
+
+	// The host's client holds a provider that checks nothing itself.
+	direct := newPlanFixture(t, true, func(c *resourcev2.Controller[string]) resourcev2.Provider {
+		return skipsUnchosen{c}
+	})
+	plan, err := direct.client.PlanAction(direct.ctx, direct.planRequest(node))
+	if err == nil || len(plan.Skipped) != 0 {
+		t.Fatalf("a skip of what nobody chose reached the host: %+v, %v", plan, err)
+	}
 }
 
 func TestAnInvalidPlanIsNotReturned(t *testing.T) {

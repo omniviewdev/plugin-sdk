@@ -306,5 +306,13 @@ func (c *Client) PlanAction(ctx context.Context, in resourcev2.ActionRequest) (r
 	if out.GetPlan() == nil {
 		return resourcev2.ActionPlan{}, invalid("unexpected response result")
 	}
-	return resourcev2.FromProtoActionPlan(out.GetPlan())
+	plan, err := resourcev2.FromProtoActionPlan(out.GetPlan())
+	if err == nil {
+		// Held here too: a provider with no Controller answers for itself.
+		err = resourcev2.CheckActionPlanSkips(plan.Skipped, in.Chosen)
+	}
+	if err != nil {
+		return resourcev2.ActionPlan{}, err
+	}
+	return plan, nil
 }
