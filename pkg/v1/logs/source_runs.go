@@ -1,13 +1,29 @@
 package logs
 
-import "context"
+import (
+	"context"
+	"sync"
+)
 
 // sourceRun is the registration of one run of a source: the handle that cancels its
 // stream. A source that is disabled and enabled again has a new run while the stream of
 // the old one may still be closing, so a run is told apart by identity, never by its
 // source's ID: the exit of an old stream must not take the registration of the new run
 // with it.
-type sourceRun struct{ cancel context.CancelFunc }
+type sourceRun struct {
+	cancel context.CancelFunc
+	// saying orders what is said of the run: that it started is said only while it is not
+	// cancelled, and that it was removed only after a start that is being said.
+	saying sync.Mutex
+}
+
+// say sends an event of the run while no other of them is being sent. It waits for one
+// that is, so a sink that removes a source from inside the event of its start waits for itself.
+func (r *sourceRun) say(send func()) {
+	r.saying.Lock()
+	defer r.saying.Unlock()
+	send()
+}
 
 // registerLocked registers a new run of the source, with a context that ends with the
 // session's or when the run is cancelled. The caller holds sourceMu. It returns false,

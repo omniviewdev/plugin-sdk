@@ -877,11 +877,16 @@ func (m *Manager) streamSource(
 	defer ss.deregister(source.ID, run)
 
 	if opts.Options.IncludeSourceEvents {
-		m.emitEvent(ss.session.ID, LogStreamEvent{
-			Type:      StreamEventSourceAdded,
-			SourceID:  source.ID,
-			Message:   fmt.Sprintf("Started streaming from %s", source.ID),
-			Timestamp: m.clock.Now(),
+		run.say(func() {
+			if sourceCtx.Err() != nil {
+				return // removed before it could say so: it is not said to have started
+			}
+			m.emitEvent(ss.session.ID, LogStreamEvent{
+				Type:      StreamEventSourceAdded,
+				SourceID:  source.ID,
+				Message:   "Started streaming from " + source.ID,
+				Timestamp: m.clock.Now(),
+			})
 		})
 	}
 
@@ -1245,18 +1250,26 @@ func (m *Manager) watchSourceEvents(
 			case SourceRemoved:
 				// Cancel the source's streaming goroutine so it stops retrying
 				ss.sourceMu.Lock()
-				if run, ok := ss.sourceCtxs[event.Source.ID]; ok {
+				run, running := ss.sourceCtxs[event.Source.ID]
+				if running {
 					run.cancel()
 				}
 				ss.sourceMu.Unlock()
 
 				ss.removeSource(event.Source.ID)
-				m.emitEvent(ss.session.ID, LogStreamEvent{
-					Type:      StreamEventSourceRemoved,
-					SourceID:  event.Source.ID,
-					Message:   fmt.Sprintf("Source removed: %s", event.Source.ID),
-					Timestamp: m.clock.Now(),
-				})
+				removed := func() {
+					m.emitEvent(ss.session.ID, LogStreamEvent{
+						Type:      StreamEventSourceRemoved,
+						SourceID:  event.Source.ID,
+						Message:   "Source removed: " + event.Source.ID,
+						Timestamp: m.clock.Now(),
+					})
+				}
+				if running {
+					run.say(removed)
+				} else {
+					removed()
+				}
 			}
 		}
 	}
@@ -1348,9 +1361,16 @@ func sessionEndedError() error {
 
 // sourceChange is what an options update settled about the session's sources.
 type sourceChange struct {
-	removed []LogStreamEvent // the sources it cancelled
-	restart []pendingSource  // the sources it registered and reserved a producer for
-	handler Handler          // starts the restarted sources
+	removed []removal       // the sources it cancelled
+	held    bool            // a producer is reserved until removed is sent
+	restart []pendingSource // the sources it registered and reserved a producer for
+	handler Handler         // starts the restarted sources
+}
+
+// removal is a run that an update cancelled, and what is to be said of it.
+type removal struct {
+	run   *sourceRun
+	event LogStreamEvent
 }
 
 // pendingSource is a source an update registered and has yet to start.
@@ -1413,16 +1433,23 @@ func (m *Manager) changeSources(ss *sessionState, selection string) (sourceChang
 	}
 
 	for sourceID, run := range ss.sourceCtxs {
-		if !allEnabled && !enabled[sourceID] {
-			run.cancel()
-			delete(ss.sourceCtxs, sourceID)
-			change.removed = append(change.removed, LogStreamEvent{
-				Type:      StreamEventSourceRemoved,
-				SourceID:  sourceID,
-				Message:   fmt.Sprintf("Source disabled: %s", sourceID),
-				Timestamp: m.clock.Now(),
-			})
+		if allEnabled || enabled[sourceID] {
+			continue
 		}
+		// A cancelled source can return at once, and the session with it: before the first is
+		// cancelled, the end is held back until the removals are sent. It is refused only to a
+		// session that is closing, which sends nothing more.
+		if !change.held {
+			change.held = ss.startProducers(1)
+		}
+		run.cancel()
+		delete(ss.sourceCtxs, sourceID)
+		change.removed = append(change.removed, removal{run: run, event: LogStreamEvent{
+			Type:      StreamEventSourceRemoved,
+			SourceID:  sourceID,
+			Message:   "Source disabled: " + sourceID,
+			Timestamp: m.clock.Now(),
+		}})
 	}
 	return change, nil
 }
@@ -1431,9 +1458,7 @@ func (m *Manager) changeSources(ss *sessionState, selection string) (sourceChang
 // reserved. It runs without updateMu: the events go through the output, which can block
 // for as long as its consumer does.
 func (m *Manager) startChangedSources(ss *sessionState, change sourceChange) {
-	for _, evt := range change.removed {
-		m.emitEvent(ss.session.ID, evt)
-	}
+	m.announceRemoved(ss, change)
 	if len(change.restart) == 0 {
 		return
 	}
@@ -1458,6 +1483,17 @@ func (m *Manager) startChangedSources(ss *sessionState, change sourceChange) {
 			defer ss.producers.Done()
 			m.launchRegisteredSource(p.ctx, p.run, ss, change.handler, p.source, opts, logger)
 		}(p)
+	}
+}
+
+// announceRemoved sends the removals of an update, and then lets the session end, which
+// waits for them: also when the sink fails while it takes one.
+func (m *Manager) announceRemoved(ss *sessionState, change sourceChange) {
+	if change.held {
+		defer ss.producers.Done()
+	}
+	for _, gone := range change.removed {
+		gone.run.say(func() { m.emitEvent(ss.session.ID, gone.event) })
 	}
 }
 
