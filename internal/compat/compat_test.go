@@ -391,6 +391,10 @@ func (provider) CheckConnection(_ context.Context, id string) (types.ConnectionS
 	return pending(id), nil
 }
 
+func (provider) GetConnectionStatus(_ context.Context, id string) (types.ConnectionStatus, error) {
+	return pending(id), nil
+}
+
 func pending(id string) types.ConnectionStatus {
 	return types.ConnectionStatus{
 		Connection: &types.Connection{ID: id}, Status: types.ConnectionStatusPending,
@@ -401,9 +405,13 @@ func pending(id string) types.ConnectionStatus {
 // checked is what a host of this SDK reads of a connection that is not up yet.
 func checked(t *testing.T, address string) types.ConnectionWait {
 	t.Helper()
-	status, err := dialConnections(t, address).CheckConnection(t.Context(), "one")
+	client := dialConnections(t, address)
+	status, err := client.CheckConnection(t.Context(), "one")
 	require.NoError(t, err)
 	require.Equal(t, types.ConnectionStatusPending, status.Status)
+	state, err := client.GetConnectionStatus(t.Context(), "one")
+	require.NoError(t, err)
+	require.Equal(t, status, state, "the state says what the check says")
 	return status.WaitsFor
 }
 

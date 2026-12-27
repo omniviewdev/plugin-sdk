@@ -105,6 +105,7 @@ func host(address string) error {
 	}
 	for name, ask := range map[string]func(context.Context, string) (types.ConnectionStatus, error){
 		"start connection": resources.StartConnection, "check connection": resources.CheckConnection,
+		"connection state": resources.GetConnectionStatus,
 	} {
 		status, askErr := ask(ctx, "one")
 		call(name, askErr)
@@ -235,6 +236,10 @@ func (provider) StopConnection(_ context.Context, id string) (types.Connection, 
 }
 
 func (provider) CheckConnection(_ context.Context, id string) (types.ConnectionStatus, error) {
+	return pending(id), nil
+}
+
+func (provider) GetConnectionStatus(_ context.Context, id string) (types.ConnectionStatus, error) {
 	return pending(id), nil
 }
 

@@ -237,10 +237,11 @@ A server URL with a user in it gives an empty `Target` (unknown), because `http.
 
 ## Say what a pending check waits for
 
-`CheckConnection` may return `PENDING` while the connection is not up yet. Set `types.ConnectionStatus.WaitsFor` when you know what it waits for: `types.ConnectionWaitsForLogin` for a login that is under way, whether its program runs, runs again in a while or waits for a person.
+`CheckConnection` and `GetConnectionStatus` may return `PENDING` while the connection is not up yet. Set `types.ConnectionStatus.WaitsFor` when you know what it waits for: `types.ConnectionWaitsForLogin` for a login that is under way, whether its program runs, runs again in a while or waits for a person.
 
 - It is a code from a closed set, and never words. `Details` stays free text that nobody matches. Anything that is no code of the set, or that comes with another status than `PENDING`, is not sent.
-- With the SDK's controller only `CheckConnection` can say it: a start answers `CONNECTED`, or fails.
+- The SDK's controller does not know what a start waits for: its start answers `CONNECTED` or fails, and its state is `PENDING` with no code. To say it while a start runs, wrap `GetConnectionStatus` of the controller and set the code on a `PENDING` status, from what you already know: the call must not wait or probe.
+- In a plugin on an older SDK, `GetConnectionStatus` never carries the code.
 - The SDK sends it only to a host that announced `FeatureConnectionWait`; an older host is sent the same status without it.
 - A host reads empty as "not said": from an older plugin, from one that does not know, and for a code of a later release. It then shows what it shows for any `PENDING`.
 

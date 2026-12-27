@@ -95,7 +95,7 @@ func TestOnlyAHostThatAnnouncedItIsToldWhatAStatusWaitsFor(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			conn := waiting(t, types.ConnectionStatus{Status: types.ConnectionStatusPending, WaitsFor: c.waits})
 			host := rawClient{conn: conn, announced: []string{c.announced}}
-			for _, operation := range []string{"start", "check"} {
+			for _, operation := range []string{"start", "check", "state"} {
 				out, err := resourcepb.NewResourceProviderClient(conn).Call(
 					host.context(t), connectionRequest(operation, "a"))
 				require.NoError(t, err)
@@ -140,12 +140,24 @@ func TestAWaitThatIsNotKnownIsNotSaid(t *testing.T) {
 	}
 }
 
-// The registered state is no check: it has nothing to say but the state.
-func TestARegisteredStateSaysNothingOfAWait(t *testing.T) {
-	client := NewClient(waiting(t, types.ConnectionStatus{
-		Status: types.ConnectionStatusPending, WaitsFor: types.ConnectionWaitsForLogin,
-	}))
-	got, err := client.GetConnectionStatus(t.Context(), "a")
-	require.NoError(t, err)
-	require.Empty(t, got.WaitsFor)
+// A start holds its caller, so the state is what says why it takes so long.
+func TestARegisteredStateSaysThatItWaitsForALogin(t *testing.T) {
+	for name, c := range map[string]struct {
+		state types.ConnectionStatusCode
+		waits types.ConnectionWait
+		want  types.ConnectionWait
+	}{
+		"a login":            {types.ConnectionStatusPending, types.ConnectionWaitsForLogin, types.ConnectionWaitsForLogin},
+		"nothing":            {types.ConnectionStatusPending, "", ""},
+		"words in its place": {types.ConnectionStatusPending, loginWords, ""},
+		"one that is up":     {types.ConnectionStatusConnected, types.ConnectionWaitsForLogin, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			client := NewClient(waiting(t, types.ConnectionStatus{Status: c.state, WaitsFor: c.waits}))
+			got, err := client.GetConnectionStatus(t.Context(), "a")
+			require.NoError(t, err)
+			require.Equal(t, c.state, got.Status)
+			require.Equal(t, c.want, got.WaitsFor)
+		})
+	}
 }
