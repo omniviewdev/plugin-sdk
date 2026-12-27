@@ -25,7 +25,6 @@ import (
 	"github.com/omniviewdev/plugin-sdk/pkg/profiling"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	rp "github.com/omniviewdev/plugin-sdk/pkg/resource/v2/plugin"
-	"github.com/omniviewdev/plugin-sdk/pkg/state"
 	"github.com/omniviewdev/plugin-sdk/pkg/telemetry"
 	"github.com/omniviewdev/plugin-sdk/pkg/telemetry/crash"
 	"github.com/omniviewdev/plugin-sdk/pkg/telemetry/errclass"
@@ -100,28 +99,10 @@ func NewPlugin(opts PluginOpts) *Plugin {
 	meta := config.PluginMeta{ID: opts.ID}
 	var ignoredKeys []string
 	// A describe run opens no state and reads no manifest (see DescribeEnvironment).
-	if !describe { //nolint:nestif // The manifest load as it was, under the one branch that describe mode adds.
-		path, err := state.OpenPluginRoot(opts.ID)
-		if err != nil {
-			panic(err)
-		}
-		defer path.Close()
-		if pathErr := state.RejectSymlink(path, "plugin.yaml"); pathErr != nil {
-			panic(pathErr)
-		}
-		file, err := path.Open("plugin.yaml")
-		if err != nil {
-			panic(err)
-		}
-		defer file.Close()
-
-		// load in the plugin configuration
-		meta = config.PluginMeta{}
-		if ignoredKeys, err = meta.LoadRunning(file); err != nil {
-			panic(err)
-		}
-		if meta.ID != opts.ID {
-			panic("plugin.yaml ID differs from requested plugin ID")
+	if !describe {
+		var err error
+		if meta, ignoredKeys, err = installedManifest(opts.ID); err != nil {
+			cannotStart(opts.ID, err)
 		}
 	}
 

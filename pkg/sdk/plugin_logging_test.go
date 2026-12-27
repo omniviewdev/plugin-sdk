@@ -85,6 +85,7 @@ func TestNewPluginReadsOnlySelectedStateRoot(t *testing.T) {
 	t.Cleanup(func() { logging.SetDefault(oldDefault) })
 	p := NewPlugin(PluginOpts{ID: "isolated-plugin"})
 	require.Equal(t, "selected", p.GetMeta().Version)
+	RefuseStartByPanic(t)
 	require.Panics(t, func() { NewPlugin(PluginOpts{ID: "../escape"}) })
 	t.Setenv("OMNIVIEW_WORKSPACE_FILE", filepath.Join(t.TempDir(), "missing-workspace.json"))
 	require.Panics(t, func() { NewPlugin(PluginOpts{ID: "isolated-plugin"}) })
