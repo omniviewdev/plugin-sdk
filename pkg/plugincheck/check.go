@@ -165,11 +165,11 @@ func Run(ctx context.Context, opts Options) (Report, error) {
 	// An author who set GOTMPDIR may not be able to run programs in the usual temporary folder.
 	if own := os.Getenv("GOTMPDIR"); own != "" {
 		// The author's own environment names the folder, as it does for the go command.
-		goTemp, mkErr := os.MkdirTemp(own, "ov-check-*") //nolint:gosec // Not from the plugin.
+		goTemp, mkErr := os.MkdirTemp(own, "ov-check-*")
 		if mkErr != nil {
 			return Report{}, mkErr
 		}
-		defer func() { _ = os.RemoveAll(goTemp) }()
+		defer func() { _ = os.RemoveAll(goTemp) }() //nolint:gosec // The folder made above.
 		c.goTemp = goTemp
 	}
 
