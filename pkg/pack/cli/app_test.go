@@ -102,6 +102,8 @@ func TestVerifyWithAnAppThatNamesNoSDKIsNotAPass(t *testing.T) {
 	require.Contains(t, out, "not compared: sdk/")
 	require.Contains(t, out, "min_ide_version 0.37.0")
 	require.Contains(t, out, "against host 0.0.0-nightly.1\nverdict: unverified\n")
+	_, out, _ = run(t, "verify", archive, "--app", "nightly", "--format", "json")
+	require.Contains(t, out, `"fit": "unknown"`)
 }
 
 func TestAnAppThatIsNotKnownIsNeverAPass(t *testing.T) {

@@ -218,6 +218,7 @@ func TestAnAppWithNoSDKIndexIsNotAPass(t *testing.T) {
 	require.Equal(t, contract.VerifyUnverified, report.Verdict)
 	require.Contains(t, report.Targets[0].NotCompared, "min_ide_version 0.37.0")
 	require.Contains(t, strings.Join(report.Targets[0].NotCompared, " "), "sdk/manifest")
+	require.Equal(t, contract.FitUnknown, report.Targets[0].Fit, "what was not compared is not said to fit")
 }
 
 // An app that cannot be had says nothing about the plugin: never a pass, and the check could not do what was asked.
@@ -230,7 +231,12 @@ func TestAnAppThatCannotBeHadIsNotKnown(t *testing.T) {
 	}{
 		"not published": {nil, "E404"},
 		"cut short":     {whole[:len(whole)/2], "cannot be read"},
-		"no contract":   {tarball(t, without(good, "package/dist/contract/")), "no contract index"},
+		// The tar inside is whole, and the end of the gzip stream around it is not.
+		"no end of the stream": {whole[:len(whole)-4], "cannot be read"},
+		// What the first mebibyte of it says is not what it says.
+		"a manifest without end": {tarball(t, changed(good, "package/package.json",
+			`{"name":"@omniviewdev/runtime","version":"1.0.0"}`+strings.Repeat(" ", 1<<20)+"not json")), "larger"},
+		"no contract": {tarball(t, without(good, "package/dist/contract/")), "no contract index"},
 		"another format": {
 			tarball(t, changed(good, "package/dist/contract/index.json", `{"format":"x/v9"}`)), "cannot be read",
 		},

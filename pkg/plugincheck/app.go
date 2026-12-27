@@ -78,19 +78,10 @@ type FetchedApp struct {
 	*pack.App
 	// Version is that of the package, and From "npm" or "cache".
 	Version, From string
-	remove        string
 }
 
 // Name is the package with its version.
 func (f *FetchedApp) Name() string { return runtimeName + "@" + f.Version }
-
-// Close removes what was not kept.
-func (f *FetchedApp) Close() error {
-	if f.remove == "" {
-		return nil
-	}
-	return os.RemoveAll(f.remove)
-}
 
 // FetchOptions say how an app is fetched.
 type FetchOptions struct {
@@ -135,30 +126,21 @@ func fetchApp(ctx context.Context, spec string, opts FetchOptions) (*FetchedApp,
 		}
 	}
 	app, err := unpackApp(ctx, work, spec, opts.Timeout)
-	if err != nil {
-		return nil, errors.Join(err, os.RemoveAll(work))
+	if err == nil && kept != "" {
+		keep(filepath.Join(work, "contract"), filepath.Join(kept, app.Version), app.Version)
 	}
-	app.remove = work
-	if kept == "" {
-		return app, nil
-	}
-	if held := keep(filepath.Join(work, "contract"), filepath.Join(kept, app.Version), app.Version); held != nil {
-		app.App, app.remove = held, ""
-		// What is left of the fetch is not worth failing it for.
-		_ = os.RemoveAll(work)
-	}
-	return app, nil
+	// All of the app is read by now: what is left of the fetch is not worth failing it for.
+	_ = os.RemoveAll(work)
+	return app, err
 }
 
-// keep moves the contract at from to held and gives it as it is read there; nil when it stays at from. A copy that
-// another run kept in the meantime is left to it: only one that cannot be read makes way.
-func keep(from, held, version string) *pack.App {
-	if os.Rename(from, held) != nil {
-		if readKept(held, version) != nil || os.RemoveAll(held) != nil || os.Rename(from, held) != nil {
-			return nil
-		}
+// keep moves the contract at from to held, for later runs. A copy that another run kept in the meantime is left there:
+// only one that cannot be read makes way. No run reads a kept copy after it has opened it.
+func keep(from, held, version string) {
+	if os.Rename(from, held) != nil && readKept(held, version) == nil && os.RemoveAll(held) == nil {
+		// A copy that cannot be kept is fetched again the next time.
+		_ = os.Rename(from, held)
 	}
-	return readKept(held, version)
 }
 
 // readKept is the kept contract of the version, or nil when there is none that can be believed.
@@ -294,13 +276,15 @@ func npmPack(ctx context.Context, dir, spec string, timeout time.Duration) error
 	return errors.New("npm could not get it")
 }
 
-// errUnpack is all that is said of a system's refusal to write what a package holds: its own words name the file.
-var errUnpack = errors.New("the package cannot be unpacked")
+// What is said of a package that fails here. The system's own words for a failure to write name the package's file.
+var (
+	errUnpack            = errors.New("the package cannot be unpacked")
+	errUnreadablePackage = errors.New("the package cannot be read")
+)
 
 // extract writes the files of dist/contract of the tarball into dir, and gives the version of the package. Nothing is
 // written outside dir, and nothing but plain files: a package that holds anything else there is refused whole.
 func extract(tarball, dir string) (string, error) {
-	unreadable := errors.New("the package cannot be read")
 	file, err := os.Open(tarball)
 	if err != nil {
 		return "", errUnpack
@@ -311,7 +295,7 @@ func extract(tarball, dir string) (string, error) {
 	}
 	unzipped, err := gzip.NewReader(file)
 	if err != nil {
-		return "", unreadable
+		return "", errUnreadablePackage
 	}
 	root, err := os.OpenRoot(dir)
 	if err != nil {
@@ -328,13 +312,13 @@ func extract(tarball, dir string) (string, error) {
 		case stream.N <= 0 || count > maxEntries:
 			return "", errors.New("the package is larger than a runtime package is")
 		case errors.Is(nextErr, io.EOF):
-			return packageVersion(manifest)
+			return versionOfWhole(stream, manifest)
 		case nextErr != nil:
-			return "", unreadable
+			return "", errUnreadablePackage
 		}
 		if header.Name == "package/package.json" && header.Typeflag == tar.TypeReg {
-			if manifest, err = io.ReadAll(io.LimitReader(entries, maxAppManifest)); err != nil {
-				return "", unreadable
+			if manifest, err = readManifest(header, entries); err != nil {
+				return "", err
 			}
 			continue
 		}
@@ -344,6 +328,27 @@ func extract(tarball, dir string) (string, error) {
 		}
 		total += size
 	}
+}
+
+// versionOfWhole is the version of a package whose tar has ended. The tar may end before the stream around it: the end
+// and the checksum of that are what say the package is whole.
+func versionOfWhole(stream *io.LimitedReader, manifest []byte) (string, error) {
+	if _, err := io.Copy(io.Discard, stream); err != nil || stream.N <= 0 {
+		return "", errUnreadablePackage
+	}
+	return packageVersion(manifest)
+}
+
+// readManifest is the whole package.json, never its start alone.
+func readManifest(header *tar.Header, from io.Reader) ([]byte, error) {
+	if header.Size > maxAppManifest {
+		return nil, errors.New("the package.json of the package is larger than one is")
+	}
+	manifest, err := io.ReadAll(from)
+	if err != nil {
+		return nil, errUnreadablePackage
+	}
+	return manifest, nil
 }
 
 // takeEntry writes the entry of the tarball into root, if it is of the contract, and says how much of the room it took.
@@ -387,7 +392,7 @@ func writeEntry(root *os.Root, name string, from io.Reader) error {
 	_, err = io.Copy(out, from)
 	switch err = errors.Join(err, out.Close()); {
 	case errors.Is(err, io.ErrUnexpectedEOF):
-		return errors.New("the package cannot be read")
+		return errUnreadablePackage
 	case err != nil:
 		return errUnpack
 	}
@@ -442,8 +447,6 @@ func (c *checker) compareFetched(ctx context.Context, spec string, named bool) e
 		return err
 	}
 	_, err = c.compare(app.App, app.Name(), app.From, c.meta.MinIDEVersion, named)
-	// What is left of a fetch that was not kept is not worth failing the comparison for.
-	_ = app.Close()
 	return err
 }
 

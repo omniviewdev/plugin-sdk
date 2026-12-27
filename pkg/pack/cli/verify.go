@@ -48,8 +48,6 @@ func verifyCommand() *cobra.Command {
 				if err != nil {
 					return cliexit.Fail(cliexit.StatusFailure, "app", "nothing is known of the app: "+err.Error())
 				}
-				// What is left of a fetch that was not kept is in a temporary folder.
-				defer func() { _ = fetched.Close() }()
 				opts.App = fetched.App
 			}
 			report, err := pack.Verify(cmd.Context(), opts)
