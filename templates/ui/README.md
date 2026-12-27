@@ -53,10 +53,10 @@ Omniview runs `pnpm run dev` in `ui/`, and an edit shows without a reload.
 
 ## Pack it
 
-`ov` is the plugin author's tool. It has no download yet, and `go install …@latest` cannot install it, so build it from the clone. This needs [Go](https://go.dev/dl/), and `$(go env GOPATH)/bin` on your `PATH`. From the folder that holds both `plugin-sdk` and `my-plugin`:
+`ov` is the plugin author's tool. It has no download yet, and `go install …@latest` cannot install it, so build it from the clone. This needs [Go](https://go.dev/dl/), and `$(go env GOPATH)/bin` (or `GOBIN`, if you set it) on your `PATH`. From the folder that holds both `plugin-sdk` and `my-plugin`:
 
 ```sh
-(cd plugin-sdk && go install ./cmd/ov)    # puts ov in "$(go env GOPATH)/bin"
+(cd plugin-sdk && GOWORK=off go install ./cmd/ov)  # puts ov in "$(go env GOPATH)/bin"
 cd my-plugin
 (cd ui && pnpm run build)
 ov plugin pack --version 0.1.0            # writes dist/<id>.tar.gz

@@ -8,10 +8,10 @@ The theme commands are the `ov theme` group. `ov` has no download yet: build it,
 
 ```sh
 git clone --depth 1 https://github.com/omniviewdev/plugin-sdk
-(cd plugin-sdk && go install ./cmd/ov)
+(cd plugin-sdk && GOWORK=off go install ./cmd/ov)
 ```
 
-That puts `ov` in `$(go env GOPATH)/bin`, which has to be on your `PATH`. [The `ov` guide](ov.md#install) has the way for a plugin that holds `ov` as a tool of its own.
+That puts `ov` in `$(go env GOPATH)/bin` (or in `GOBIN`, if you set it), which has to be on your `PATH`. [The `ov` guide](ov.md#install) has the way for a plugin that holds `ov` as a tool of its own.
 
 Put Node.js on `PATH` for author commands that compile themes: `new`, `lint`, `report`, `pack`, `preview`, `export`, VS Code import, and DTCG import with `--base`. `ov` includes the compiler and does not require Omniview or a host source checkout. Only preview rendering needs Chromium or Chrome. Installing and using a finished theme in Omniview does not require Node.js or Chromium.
 

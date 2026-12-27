@@ -78,10 +78,10 @@ An archive may be 1 GiB, compressed and not, and hold 16,384 entries of regular 
 ```sh
 git clone --depth 1 https://github.com/omniviewdev/plugin-sdk
 cd plugin-sdk
-go install ./cmd/ov
+GOWORK=off go install ./cmd/ov
 ```
 
-That puts `ov` in `$(go env GOPATH)/bin`, which has to be on your `PATH`.
+That puts `ov` in `$(go env GOPATH)/bin` (or in `GOBIN`, if you set it), which has to be on your `PATH`.
 
 A plugin can instead hold `ov` as a tool of its own, in a `tools/ov` module, without a clone. In the plugin's folder:
 
@@ -91,7 +91,7 @@ mkdir -p tools/ov
 go build -C tools/ov -o "$PWD/ov" github.com/omniviewdev/plugin-sdk/cmd/ov
 ```
 
-The `go.mod` and `go.sum` of `tools/ov` hold the SDK release, so commit them; a plugin that has them needs the last command alone.
+The `go.mod` and `go.sum` of `tools/ov` hold the SDK release, so commit them; a plugin that has them needs the last command alone. Run this one as `./ov`.
 
 `go install github.com/omniviewdev/plugin-sdk/cmd/ov@<version>` does not work: the SDK's [`go.mod`](../go.mod) replaces modules with the omniviewdev forks, and `go install` refuses such a module.
 
