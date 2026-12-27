@@ -22,7 +22,7 @@ func checkCommand() *cobra.Command {
 		Short: "Say all that is wrong with a plugin, with file and line",
 		Long: "Check the plugin in a folder, the current one by default: its manifest and data files, its versions, the " +
 			"build, vet and tests of its Go code, the typecheck, tests and build of its UI, its archive, the app build " +
-			"of min_ide_version or of its installed runtime, and what publishing needs. " +
+			"of its installed runtime, or of --app, and what publishing needs. " +
 			"Every stage that can run does. A check writes only " +
 			"what pnpm install and pnpm run build write.\n\n" +
 			"What could not be compared with an app is named, and the verdict is then unverified. With --app, an app " +

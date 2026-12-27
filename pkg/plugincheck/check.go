@@ -26,8 +26,7 @@ type Options struct {
 	// itself. A pair that the manifest asks and an owner does not export is a warning.
 	Owners []string
 	// Apps are builds of Omniview to compare with: a version of @omniviewdev/runtime, or a tag such as nightly. With
-	// none, nothing is fetched: the release of min_ide_version is compared with when it is kept, else the app of the
-	// installed runtime.
+	// none, the app of the installed runtime is compared with, and nothing is fetched.
 	Apps []string
 	// CacheDir is where the contracts of app builds are kept; empty is the user's cache folder.
 	CacheDir string

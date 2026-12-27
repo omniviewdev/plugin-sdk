@@ -80,7 +80,7 @@ The contract of an app build is in its `@omniviewdev/runtime` package. `ov` gets
 
 - A build refuses a plugin whose `min_ide_version` is newer than what it compares itself as: that is the error `app.too-old`.
 - With `--app`, an app that nothing is known of (not published, no network, no npm, a release up to 0.36.0, which carries no contract) is never a pass: the exit status is 5.
-- Without `--app`, `check` opens no connection and needs no npm. It compares with the release that `min_ide_version` names when an earlier `--app` kept it, else with the installed runtime, and then says `Not compared with 0.37.0, the min_ide_version; run with --app 0.37.0.` An installed runtime that is older than `min_ide_version` is not compared with.
+- Without `--app`, `check` opens no connection, needs no npm and reads no cache: it compares with the installed runtime. With `min_ide_version` it says `Not compared with 0.37.0, the min_ide_version; run with --app 0.37.0.` An installed runtime that is older than `min_ide_version` is not compared with.
 - Packages from before they named their SDK hold the app's own parts alone: what the plugin uses of the SDK is then listed as not compared.
 
 ## Pack a plugin

@@ -382,38 +382,34 @@ func said(report plugincheck.Report) []string {
 	return out
 }
 
-// Without --app nothing goes to the network: the release of min_ide_version is compared with only when it is kept.
-func TestWithoutAnAppNothingIsFetched(t *testing.T) {
+// Without --app nothing goes to the network, and what an earlier --app kept changes nothing: the same folder gives
+// the same report on every machine.
+func TestWithoutAnAppNothingIsFetchedAndNothingKeptIsRead(t *testing.T) {
 	r := npm(t)
 	members := build(t, "0.37.0", "0.37.0")
 	old := lacking(t, members[4].body, capabilities, "capability:agent")
 	r.publish(t, "0.37.0", tarball(t, changed(members, members[4].name, old)))
 	dir := write(t, asking("0.37.0"))
-	without := func() plugincheck.Report {
+	line := "Not compared with 0.37.0, the min_ide_version; run with --app 0.37.0."
+	without := func() {
 		t.Helper()
-		return check(t, plugincheck.Options{Dir: dir, CacheDir: r.cache})
+		report := check(t, plugincheck.Options{Dir: dir, CacheDir: r.cache})
+		require.Empty(t, rules(report), report.Findings)
+		require.False(t, report.Incomplete())
+		require.Empty(t, report.Targets)
+		require.Equal(t, []string{line}, said(report))
 	}
 
-	report := without()
+	without()
 	require.Empty(t, r.runs(t), "no program is started")
 	require.Empty(t, r.held(t), "and no folder is made")
-	require.Empty(t, rules(report), report.Findings)
-	require.False(t, report.Incomplete())
-	require.Empty(t, report.Targets)
-	require.Len(t, said(report), 1)
-	require.Contains(t, said(report)[0], "run with --app 0.37.0")
 
-	// Once it was asked for, it is there.
-	against(t, r, dir, "0.37.0")
-	report = without()
+	require.Equal(t, []string{"error K004"}, rules(against(t, r, dir, "0.37.0")))
+	without()
 	require.Len(t, r.runs(t), 1)
-	require.Equal(t, []string{"error K004"}, rules(report), report.Findings)
-	require.Equal(t, "@omniviewdev/runtime@0.37.0", report.Targets[0].App)
-	require.Equal(t, "cache", report.Targets[0].From)
-	require.Empty(t, said(report))
 }
 
-func TestAMinIDEVersionThatIsNotKeptIsComparedWithTheInstalledRuntime(t *testing.T) {
+func TestAMinIDEVersionIsNotedBesideTheInstalledRuntime(t *testing.T) {
 	r := npm(t)
 	line := "Not compared with 9.0.0, the min_ide_version; run with --app 9.0.0."
 

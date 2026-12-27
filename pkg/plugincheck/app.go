@@ -107,16 +107,15 @@ func FetchApp(ctx context.Context, spec string, opts FetchOptions) (*FetchedApp,
 }
 
 func fetchApp(ctx context.Context, spec string, opts FetchOptions) (*FetchedApp, error) {
-	if app := cachedApp(spec, opts.CacheDir); app != nil {
-		return app, nil
-	}
-	kept := appsDir(opts.CacheDir)
-	if kept != "" && os.MkdirAll(kept, folderMode) != nil {
-		kept = ""
-	}
+	kept := appCache(opts.CacheDir)
 	if kept != "" && exactVersion(spec) {
+		held := filepath.Join(kept, spec)
+		if app, err := pack.ReadApp(held); err == nil {
+			app.Release = spec
+			return &FetchedApp{App: app, Version: spec, From: "cache"}, nil
+		}
 		// What is there and cannot be read is fetched anew.
-		if err := os.RemoveAll(filepath.Join(kept, spec)); err != nil {
+		if err := os.RemoveAll(held); err != nil {
 			kept = ""
 		}
 	}
@@ -153,22 +152,8 @@ func fetchApp(ctx context.Context, spec string, opts FetchOptions) (*FetchedApp,
 	return app, nil
 }
 
-// cachedApp is the app of the version spec as it is kept, or nil. It writes nothing and starts nothing.
-func cachedApp(spec, cacheDir string) *FetchedApp {
-	kept := appsDir(cacheDir)
-	if kept == "" || !exactVersion(spec) {
-		return nil
-	}
-	app, err := pack.ReadApp(filepath.Join(kept, spec))
-	if err != nil {
-		return nil
-	}
-	app.Release = spec
-	return &FetchedApp{App: app, Version: spec, From: "cache"}
-}
-
-// appsDir is the folder that holds a folder for each version; empty when there can be none.
-func appsDir(dir string) string {
+// appCache is the folder that holds a folder for each version; empty when there can be none.
+func appCache(dir string) string {
 	if dir == "" {
 		user, err := os.UserCacheDir()
 		if err != nil {
@@ -176,7 +161,11 @@ func appsDir(dir string) string {
 		}
 		dir = filepath.Join(user, "omniview", "ov")
 	}
-	return filepath.Join(dir, "apps")
+	dir = filepath.Join(dir, "apps")
+	if os.MkdirAll(dir, folderMode) != nil {
+		return ""
+	}
+	return dir
 }
 
 // unpackApp has npm put the package of spec into work, and takes its contract out of it into work/contract.
@@ -352,8 +341,7 @@ func packageVersion(manifest []byte) (string, error) {
 }
 
 // checkContract compares what the plugin uses of the app with the app builds that were asked for. With none, it opens
-// no connection: it takes the release of min_ide_version, which is what the plugin says it runs on, when that is kept,
-// else the app of the installed runtime.
+// no connection and reads no cache: it compares with the app of the installed runtime.
 func (c *checker) checkContract(ctx context.Context) outcome {
 	if c.facts == nil {
 		return notRun("there is no archive")
@@ -391,17 +379,10 @@ func (c *checker) compareFetched(ctx context.Context, spec string, named bool) e
 	return errors.Join(err, app.Close())
 }
 
-// compareOwn compares with the app that the plugin itself points at, with what is on the disk. None of it was asked
-// for, so what is not there stops nothing.
+// compareOwn compares with the app of the installed runtime, which is in the plugin's folder. None of it was asked for,
+// so what is not there stops nothing.
 func (c *checker) compareOwn() outcome {
 	minimum := c.meta.MinIDEVersion
-	if minimum != "" {
-		if kept := cachedApp(minimum, c.opts.CacheDir); kept != nil {
-			if _, err := c.compare(kept.App, kept.Name(), kept.From, minimum, false); err == nil {
-				return ran
-			}
-		}
-	}
 	version, app, found, err := c.installedApp()
 	switch {
 	case err != nil:
