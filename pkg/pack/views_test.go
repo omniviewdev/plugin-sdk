@@ -3,6 +3,7 @@ package pack_test
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -139,4 +140,25 @@ func TestAViewFileIsAPlainFileOfTheSource(t *testing.T) {
 			require.Error(t, err)
 		})
 	}
+}
+
+// Past the issues that are listed, every bad file is still named, and the manifest is blamed for none of them.
+func TestEveryBadViewFileIsNamed(t *testing.T) {
+	dir := viewsPlugin(t)
+	put(t, dir, "plugin.yaml", "id: acme-views\nversion: 0.1.0\ncapabilities: [views]\n"+
+		"views: {files: [views/widget.yaml, views/other.yaml]}\n")
+	rows := strings.Repeat("      - {id: a}\n", 30)
+	put(t, dir, "views/widget.yaml", widgetView+rows)
+	put(t, dir, "views/other.yaml", strings.Replace(widgetView, "Widget", "Other", 1)+"      - {id: b}\n")
+
+	said := map[string][]contract.Finding{}
+	for _, finding := range refusals(t, dir) {
+		said[finding.File] = append(said[finding.File], finding)
+	}
+	require.Len(t, said["views/other.yaml"], 1)
+	assert.Equal(t, "views/other.yaml: This file has problems that are not listed.",
+		said["views/other.yaml"][0].Message)
+	require.Len(t, said["plugin.yaml"], 1)
+	assert.Regexp(t, `^plugin.yaml: Problems of the view files that are not listed: \d+\.$`,
+		said["plugin.yaml"][0].Message)
 }

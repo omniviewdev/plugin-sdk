@@ -43,7 +43,8 @@ func (c *checker) checkViews() {
 	if slices.Contains(c.meta.Capabilities, string(capability.Views)) && c.meta.MinIDEVersion == "" {
 		c.report(StageManifest, RuleViewMinimum, contract.SeverityWarning, manifestName,
 			lineOf(c.manifest, "capabilities"),
-			"An app that does not know views refuses this whole plugin, and the manifest names no oldest app.")
+			"Omniview 0.36 installs this plugin and shows nothing of its views, and a later app without views "+
+				"refuses it. The manifest names no oldest app.")
 	}
 }
 

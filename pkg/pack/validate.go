@@ -132,14 +132,31 @@ func (c *collector) views(meta *config.PluginMeta) error {
 		files[i] = view.File{Name: name, Data: data}
 		c.add(name, data)
 	}
-	_, issues := view.Check(meta.ID, files)
+	results, issues := view.Check(meta.ID, files)
 	if len(issues) == 0 {
 		return nil
 	}
-	findings := make([]contract.Finding, len(issues))
-	for i, issue := range issues {
-		// The line that counts the issues that were left out is of no one file.
-		findings[i] = contract.DataFileInvalid(cmp.Or(issue.File, manifestName), issue)
+	findings := make([]contract.Finding, 0, len(issues))
+	listed := make(map[string]bool, len(files))
+	for _, issue := range issues {
+		listed[issue.File] = true
+		// The line that counts the issues that were left out is of no one file, and names files in a sentence that may
+		// be too long for a report to quote.
+		if issue.More > 0 {
+			issue = view.Issue{
+				Message: "Problems of the view files that are not listed: " + strconv.Itoa(issue.More) + ".",
+				Hint:    "Check the views with ov view check.",
+			}
+		}
+		findings = append(findings, contract.DataFileInvalid(cmp.Or(issue.File, manifestName), issue))
+	}
+	// A bad file none of whose issues is listed is said by itself.
+	for i := range results {
+		if !results[i].OK && !listed[files[i].Name] {
+			findings = append(findings, contract.DataFileInvalid(files[i].Name, view.Issue{
+				Message: "This file has problems that are not listed.", Hint: "Check it alone with ov view check.",
+			}))
+		}
 	}
 	return &InvalidError{Findings: findings}
 }

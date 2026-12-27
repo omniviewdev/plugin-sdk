@@ -8,6 +8,7 @@ import (
 	"io"
 	"reflect"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -522,8 +523,9 @@ func (m *PluginMeta) Load(reader io.Reader) error {
 }
 
 // LoadRunning is Load for the process of an installed plugin reading its own manifest. A key that this SDK does not
-// know, at any depth, is left out instead of refused, and answered by its key path: a newer packager or host may have
-// written it. A host and `ov plugin pack` use Load.
+// know, at any depth, and a capability that it does not know are left out instead of refused, and answered by their key
+// paths, the capability as capabilities[<name>]: a newer packager or host may have written them. A host and
+// `ov plugin pack` use Load.
 func (m *PluginMeta) LoadRunning(reader io.Reader) ([]string, error) {
 	var ignored []string
 	err := m.load(reader, func(root *yaml.Node) error {
@@ -532,9 +534,40 @@ func (m *PluginMeta) LoadRunning(reader io.Reader) ([]string, error) {
 		if err != nil {
 			return manifestError(key, err)
 		}
+		ignored = append(ignored, pruneCapabilities(root)...)
 		return nil
 	})
 	return ignored, err
+}
+
+// capabilityForm is a name that is fit to be said of a capability that is not known.
+var capabilityForm = regexp.MustCompile(`^[a-z][a-z0-9._-]{0,63}$`)
+
+// pruneCapabilities takes out of the manifest's capabilities the names that this SDK does not have, and answers each by
+// its key path. A name that is not fit to be said is *. An entry that is no text stays, and is refused as Load does.
+func pruneCapabilities(root *yaml.Node) []string {
+	var pruned []string
+	for i := 0; i+1 < len(root.Content); i += 2 {
+		if root.Content[i].Value != pathCapabilities {
+			continue
+		}
+		list := root.Content[i+1]
+		list.Content = slices.DeleteFunc(list.Content, func(entry *yaml.Node) bool {
+			if entry.Kind != yaml.ScalarNode || entry.ShortTag() != yamlStrTag {
+				return false
+			}
+			if _, known := capability.Parse(entry.Value); known {
+				return false
+			}
+			name := "*"
+			if capabilityForm.MatchString(entry.Value) {
+				name = entry.Value
+			}
+			pruned = append(pruned, pathCapabilities+"["+name+"]")
+			return true
+		})
+	}
+	return pruned
 }
 
 func (m *PluginMeta) load(reader io.Reader, check func(*yaml.Node) error) error {

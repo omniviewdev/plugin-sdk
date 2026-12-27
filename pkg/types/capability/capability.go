@@ -56,8 +56,9 @@ const (
 	// host is upgraded first.
 	Signals Capability = "signals"
 	// Views ships view files (plugin.yaml views.files): the Overview of a type, written as data. It requires neither a
-	// backend process nor frontend components. A host released before this name existed refuses a plugin that declares
-	// it, so such a plugin states min_ide_version.
+	// backend process nor frontend components. Omniview 0.36 installs a plugin that declares it and shows nothing of
+	// it; a later app without this name refuses the plugin's manifest. A plugin states min_ide_version all the same,
+	// which a marketplace listing goes by.
 	Views Capability = "views"
 )
 

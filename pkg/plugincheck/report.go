@@ -237,10 +237,11 @@ func finding(stage, rule string, severity contract.Severity, file string, line i
 	}
 }
 
-// forward takes a finding of the archive's own rules into a stage. One that names a place in a file says its own fix.
+// forward takes a finding of the archive's own rules into a stage. A refused data file may say its own fix.
 func (c *checker) forward(stage string, severity contract.Severity, f contract.Finding) {
 	found := finding(stage, f.Rule, severity, f.File, f.Line, f.Message)
-	if found.Path = clean(f.Path); found.Path != "" && f.Hint != "" {
+	found.Path = clean(f.Path)
+	if f.Rule == "K010" && f.Hint != "" {
 		found.Hint = clean(f.Hint)
 	}
 	c.add(found)

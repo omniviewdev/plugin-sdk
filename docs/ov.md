@@ -240,6 +240,8 @@ What no rule hides is printed. A value is hidden when its name, or a name beside
 
 `type` is one exact type: the `Type` that the plugin of `provider` declares in its catalog, such as `k8s:karpenter.sh/nodepools` or `elbv2::v1::LoadBalancer`. A catalog sets no form for it, so any text of at most 256 bytes with no space and no `*` is taken.
 
+Leave `provider` out for a type of your own plugin: `ov plugin pack --id` does not rewrite it.
+
 The check is offline and cannot tell whether there is such a type, so it warns: `Not checked: the type`. The warning says so too where a type is not written as most catalogs write one, as `namespace:name` or a plain word. A warning fails nothing. There is none where `--object` gives a sample whose `apiVersion` and `kind` are those of a type written `<namespace>:<group>/<plural>`.
 
 ### Sections

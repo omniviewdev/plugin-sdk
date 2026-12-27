@@ -66,3 +66,18 @@ func TestCheckReadsTheTypeOfAViewAmongTheNames(t *testing.T) {
 	report := check(t, plugincheck.Options{Dir: write(t, plugin), Quick: true})
 	assert.Contains(t, viewFindings(report)[0], plugincheck.RuleTypesNear)
 }
+
+// A problem of a whole file has no place in it and still says its fix.
+func TestCheckSaysTheFixOfAWholeViewFile(t *testing.T) {
+	plugin := viewsFiles()
+	plugin["views/pool.yaml"] = "# nothing but a comment\n"
+	report := check(t, plugincheck.Options{Dir: write(t, plugin), Quick: true})
+	hints := []string{}
+	for _, f := range report.Findings {
+		if f.Rule == "K010" {
+			hints = append(hints, f.Hint)
+		}
+	}
+	require.NotEmpty(t, hints)
+	assert.True(t, strings.HasPrefix(hints[0], "A view file starts with format:"), hints[0])
+}
