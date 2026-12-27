@@ -67,6 +67,24 @@ Call `PluginMeta.Validate` on each manifest, then `config.GrantConnections(consu
 
 This is installation-level opt-in, not a sandbox or per-user approval. The host must enforce live policy, per-call capabilities, target identity, connection lifetime, and grants. The callback transports only resource requests and results. It does not share credentials, native clients, or connection profile data.
 
+### Lend some types for less
+
+`operations` and `resource_types` lend each operation on each type. To lend further types for other operations, add `grants`:
+
+```yaml
+exports:
+  connections:
+    operations: [catalog, get, enumerate, update]
+    resource_types: [k8s:karpenter.sh/nodepools]
+    grants:
+      - operations: [catalog, get, enumerate]
+        resource_types: [k8s:karpenter.sh/nodeoverlays]
+```
+
+An operation of one grant never reaches a type of another, and what two grants hold of one type adds up. An export holds at most 1,000 types over all its grants.
+
+An older host never lends more than the newer one means. Omniview 0.36.0 ignores `grants` and lends the first block alone, so keep in it what such a host is to lend (it needs a first block: without one it drops the plugin). A host built with plugin SDK v0.60 to v0.81 refuses the manifest for the unknown key, so publish with a `min_ide_version` of the first Omniview that reads `grants`.
+
 ## Wire the controller and hooks
 
 `pkg/resource/v2/provider_options.go` — contextual declarations from [source](../pkg/resource/v2/provider_options.go), with comments omitted. These types use that package's `context`, `types`, and resource declarations.

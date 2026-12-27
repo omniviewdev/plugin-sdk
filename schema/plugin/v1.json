@@ -306,6 +306,15 @@
               "null"
             ]
           }
+        },
+        "grants": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/$defs/RequirementGrant"
+          }
         }
       },
       "additionalProperties": false
