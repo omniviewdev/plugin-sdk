@@ -3,6 +3,25 @@
 The contract changes of each release of the SDK, from the snapshots of its surfaces (pkg/contract/snapshots).
 Written by hack/release.sh; do not edit a section by hand.
 
+## v0.86.0 - 2026-12-27
+
+### Contract changes
+
+No contract changes.
+
+## Notes for plugin authors: v0.86.0
+
+This release holds removals and one bug fix. No contract changes. Nothing has to change in a plugin unless it wrote one
+of these names itself.
+
+- `sdk.LegacyClientPluginContextInterceptor` is gone: it was deprecated, and `ClientPluginContextInterceptor(log)` is
+  what it called. (#373)
+- A provider that states the trait `bestEffortUpdates`, or a catalog capability with the operation `update`, is refused
+  now. Both were accepted for old providers and granted nothing. A change to an object is `mutationUpdate`, and source
+  updates are `sourceUpdates`. (#373)
+- A crash report of a program built with Go 1.27 names the goroutine that crashed also where goroutines have pprof
+  labels: before, a crash while profiling named another one. (#374)
+
 ## v0.85.0 - 2026-12-27
 
 ### Contract changes
