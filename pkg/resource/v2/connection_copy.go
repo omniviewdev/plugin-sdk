@@ -58,6 +58,7 @@ func claimOf(id string, former types.FormerIDs) types.FormerIDs {
 // Target are never host-owned configuration.
 func cloneConnectionOverride(connection types.Connection) types.Connection {
 	connection.Keys, connection.SignIn, connection.FormerIDs, connection.Target = nil, nil, nil, ""
+	connection.UnpromptedSignIn = ""
 	return cloneConnection(connection)
 }
 

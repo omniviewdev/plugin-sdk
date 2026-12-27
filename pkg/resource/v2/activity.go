@@ -60,7 +60,8 @@ func (p ActivityPresentation) WithoutFormHints() ActivityPresentation {
 			p.Actions, copied = slices.Clone(p.Actions), true
 		}
 		sent := *intent
-		pinned := intent.Request.ExpectedDescriptor.WithoutFormHints().WithoutAgentOnly().WithoutReversedBy()
+		pinned := intent.Request.ExpectedDescriptor.WithoutFormHints().WithoutFormPaths().
+			WithoutAgentOnly().WithoutReversedBy()
 		sent.Request.ExpectedDescriptor = &pinned
 		p.Actions[i].Intent = &sent
 	}

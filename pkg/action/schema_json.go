@@ -47,6 +47,9 @@ func readSchemaProperty(data []byte, objectRoot bool) (SchemaProperty, error) {
 	if objectRoot && property.Title != "" {
 		return SchemaProperty{}, errors.New("a schema root takes no title")
 	}
+	if objectRoot && property.Path != "" {
+		return SchemaProperty{}, errors.New("a schema root takes no path")
+	}
 	var budget schemaBudget
 	if err := budget.property(property, 1, nil); err != nil {
 		return SchemaProperty{}, err
@@ -80,6 +83,12 @@ func schemaPropertyFromJSON(raw any) (SchemaProperty, error) {
 				return SchemaProperty{}, errors.New("schema title must be a non-empty string")
 			}
 			p.Title = text
+		case "path":
+			text, isText := value.(string)
+			if !isText || text == "" {
+				return SchemaProperty{}, errors.New("schema path must be a non-empty string")
+			}
+			p.Path = text
 		case defaultMember:
 			switch value.(type) {
 			case string, bool, json.Number:

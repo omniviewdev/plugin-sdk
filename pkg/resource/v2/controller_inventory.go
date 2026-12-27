@@ -297,6 +297,7 @@ func inheritConnectionCredentials(
 	}
 	override.SetSensitiveData(connection.GetSensitiveData())
 	override.Keys, override.SignIn, override.Target = connection.Keys, connection.SignIn, connection.Target
+	override.UnpromptedSignIn = connection.UnpromptedSignIn
 	return override, true
 }
 
@@ -418,6 +419,7 @@ func (c *Controller[T]) UpdateConnection(ctx context.Context, connection types.C
 	published := c.connections[connection.ID]
 	connection.Keys, connection.SignIn = published.Keys, published.SignIn
 	connection.FormerIDs, connection.Target = published.FormerIDs, published.Target
+	connection.UnpromptedSignIn = published.UnpromptedSignIn
 	c.mu.Unlock()
 	return cloneConnection(connection), nil
 }

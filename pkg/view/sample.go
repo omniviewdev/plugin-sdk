@@ -67,15 +67,20 @@ func ParseObject(data []byte) (Object, error) {
 	return Object{root: root, secret: kind != nil && namesSecret(kind.Value)}, nil
 }
 
-// notAnObject says why the parser could not read a sample, with the line and no word of its diagnostic.
+// notAnObject says why the parser could not read a sample, with the line and what is wrong, in no word of its
+// diagnostic.
 func notAnObject(err error) error {
 	if errors.Is(err, io.EOF) {
 		return errors.New("the sample is empty")
 	}
-	if line := lineIn(err.Error()); line > 0 {
-		return errors.New("the sample is not valid YAML or JSON at line " + strconv.Itoa(line))
+	message := "the sample is not valid YAML or JSON"
+	if line := faultLine(err); line > 0 {
+		message += " at line " + strconv.Itoa(line)
 	}
-	return errors.New("the sample is not valid YAML or JSON")
+	if fault, _, known := yamlFault(err); known {
+		message += ": " + fault
+	}
+	return errors.New(message)
 }
 
 func checkSample(node *yaml.Node) error {

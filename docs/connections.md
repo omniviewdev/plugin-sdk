@@ -85,6 +85,29 @@ An operation of one grant never reaches a type of another, and what two grants h
 
 An older host never lends more than the newer one means. Omniview 0.36.0 ignores `grants` and lends the first block alone, so keep in it what such a host is to lend (it needs a first block: without one it drops the plugin). A host built with plugin SDK v0.57 to v0.81 refuses the manifest for the unknown key. Publish with a `min_ide_version` of the first Omniview that reads `grants`: it keeps the release from older stable versions only, since a preview or nightly build passes it and refuses the package itself.
 
+### Let another plugin's check suggest your actions
+
+A check of a plugin that borrows your type may offer a fix that runs **your** action on the object. Omniview offers it only where both of these hold:
+
+- the type is lent to that plugin for a read **and `update`**;
+- the export names the action in `actions`.
+
+```yaml
+exports:
+  connections:
+    operations: [catalog, get, enumerate, update]
+    resource_types: [k8s:apps/deployments]
+    actions: [restart, scale]
+```
+
+The action runs as your plugin's own: your dry run, your expected revision and the person's yes, in a window that names the plugin that suggests it and shows every value it runs with. You are not told of the check, and the borrower is told nothing of the run.
+
+Name only an action whose worst use with another author's parameters you accept. It can do more than change that one object. Omniview never offers one that is destructive, plans over chosen objects (`accepts`), or has no dry run, whatever the list says.
+
+A list holds 1 to 100 action ids of at most 128 bytes, and needs a type lent for `update`. It names actions for every type the export lends for `update`. No list opens no action.
+
+**Versions.** Omniview 0.36.0 ignores the key. A host built with a plugin SDK before this one refuses the manifest for the unknown key, as for `grants`.
+
 ## Checks on a shared type
 
 Omniview 0.37 runs a plugin's check on another plugin's connection. The check names the owner under `target.provider`, and the manifest asks to `enumerate` the type. It runs where all of this holds:
@@ -264,6 +287,19 @@ func kubeTarget(cluster *clientcmdapi.Cluster, ca []byte) string {
 A certificate authority renewed with the same key leaves the value as it is. A new or an added key changes it and ends the connection: the host cannot tell that from a rebuilt cluster.
 
 A server URL with a user in it gives an empty `Target` (unknown), because `http.origin` refuses it, so a repoint of such a connection goes unseen. Never log the error of `url.Parse`: it can quote the URL, password included.
+
+## Sign in once, the others come back
+
+Where several connections use one sign-in, a person who signs in again should not have to press each. A plugin says so in `types.Connection.UnpromptedSignIn`, and a host may then start the others once one of them is proven good.
+
+The one value says two things, and a plugin states both or neither:
+
+1. **Which connections use one sign-in:** the same value, at most 128 bytes (`types.MaxUnpromptedSignInBytes`) of visible ASCII. Use a digest of what the sign-in is. It holds no secret, account or profile name.
+2. **That a start with it asks nobody,** in everything the start does: no browser, no login program or dialog that prompts, no code to type, no security key to touch, no fingerprint, no keychain or password manager to unlock.
+
+A host compares the value only between connections of one plugin, never across plugins.
+
+State it only where the configuration proves it, read without a call to the target and without running the login. A login program that might prompt gets no value: a host starts such a connection only when a person asks. A connection that needs no sign-in at all (a client certificate, a static token) has nothing to share and gets none. A saved profile with its own configuration has none, as for `Target`. The SDK sends it only to a host that announced `FeatureConnectionUnpromptedSignIn`.
 
 ## Say what a pending check waits for
 

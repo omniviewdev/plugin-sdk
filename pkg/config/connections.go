@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/omniviewdev/plugin-sdk/pkg/typeselect"
 )
@@ -32,6 +34,10 @@ type ConnectionExport struct {
 	Operations    []string           `json:"operations,omitempty"     yaml:"operations,omitempty"`
 	ResourceTypes []string           `json:"resource_types,omitempty" yaml:"resource_types,omitempty"`
 	Grants        []RequirementGrant `json:"grants,omitempty"         yaml:"grants,omitempty"`
+	// Actions are the ids of this plugin's actions that a fix of a borrower's check may suggest, on an object of a
+	// type that is lent to it for update. The host runs one as this plugin's own action, on the person's yes. An
+	// export that names none opens none. Omniview 0.36.0 ignores the key.
+	Actions []string `json:"actions,omitempty" yaml:"actions,omitempty"`
 }
 
 // AsGrants is what the export lends as grants: the first block, where it is written, and then Grants. The caller does
@@ -134,6 +140,9 @@ const (
 	maxRequirementPairs = 1000
 	// maxExportTypes bounds the types of an export: a grant compares each asked pair with each of them.
 	maxExportTypes = 1000
+	// maxExportActions and maxActionNameBytes bound the actions that an export names.
+	maxExportActions   = 100
+	maxActionNameBytes = 128
 )
 
 // validateConnectionLists rejects empty, duplicate, or unsupported declarations. Only an export may hold "*".
@@ -212,6 +221,32 @@ func (e ConnectionExport) validate() error {
 		if e.Grants != nil && !slices.ContainsFunc(grant.Operations, func(op string) bool { return op != operationUpdate }) {
 			return errors.New("an export with grants lends a read (catalog, get or enumerate) in every grant that lends update")
 		}
+	}
+	return e.validateActions()
+}
+
+// validateActions checks the actions that the export names. A person is shown the names, so one holds nothing that
+// is not printed.
+func (e ConnectionExport) validateActions() error {
+	if e.Actions == nil {
+		return nil
+	}
+	if len(e.Actions) == 0 || len(e.Actions) > maxExportActions {
+		return fmt.Errorf("an export that names actions names 1 to %d", maxExportActions)
+	}
+	if !slices.ContainsFunc(e.Pairs(), func(pair ConnectionPair) bool { return pair.Operation == operationUpdate }) {
+		return errors.New("an export that names actions lends update of a type")
+	}
+	seen := map[string]bool{}
+	for _, name := range e.Actions {
+		if name == "" || len(name) > maxActionNameBytes || !utf8.ValidString(name) ||
+			strings.ContainsFunc(name, func(r rune) bool { return !unicode.IsPrint(r) }) {
+			return fmt.Errorf("an exported action name is 1 to %d printed bytes", maxActionNameBytes)
+		}
+		if seen[name] {
+			return fmt.Errorf("duplicate exported action %q", name)
+		}
+		seen[name] = true
 	}
 	return nil
 }

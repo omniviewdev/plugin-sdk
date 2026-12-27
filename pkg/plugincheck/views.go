@@ -3,6 +3,7 @@ package plugincheck
 import (
 	"cmp"
 	"io/fs"
+	"iter"
 	"os"
 	"path"
 	"slices"
@@ -40,6 +41,13 @@ func (c *checker) checkViews() {
 		}
 		return nil
 	})
+	for file, read := range c.viewsRead() {
+		if issue, foreign := view.Foreign(c.meta.ID, read); foreign {
+			found := finding(StageManifest, RuleViewProvider, contract.SeverityWarning, file, 0, issue.Message)
+			found.Path, found.Hint = issue.Path, issue.Hint
+			c.add(found)
+		}
+	}
 	if slices.Contains(c.meta.Capabilities, string(capability.Views)) && c.meta.MinIDEVersion == "" {
 		c.report(StageManifest, RuleViewMinimum, contract.SeverityWarning, manifestName,
 			lineOf(c.manifest, "capabilities"),
@@ -48,18 +56,29 @@ func (c *checker) checkViews() {
 	}
 }
 
+// viewsRead gives what can be read of each view file that the manifest names, in the manifest's order.
+func (c *checker) viewsRead() iter.Seq2[string, view.View] {
+	return func(yield func(string, view.View) bool) {
+		if c.meta.Views == nil {
+			return
+		}
+		for _, file := range c.meta.Views.Files {
+			data, err := c.read(file, view.MaxFileBytes)
+			if err != nil {
+				continue
+			}
+			if read, _ := view.Decode(data); !yield(file, read) {
+				return
+			}
+		}
+	}
+}
+
 // viewNames takes the type that each view file is of: a view of the plugin's own type that is one letter from a type
 // that is written elsewhere is warned of.
 func (c *checker) viewNames(written *names) {
-	if c.meta.Views == nil {
-		return
-	}
-	for _, file := range c.meta.Views.Files {
-		data, err := c.read(file, view.MaxFileBytes)
-		if err != nil {
-			continue
-		}
-		if read, issues := view.Decode(data); len(issues) == 0 {
+	for file, read := range c.viewsRead() {
+		if read.Type != "" {
 			written.selected(cmp.Or(read.Provider, c.meta.ID), read.Type, false, origin{file: file})
 		}
 	}

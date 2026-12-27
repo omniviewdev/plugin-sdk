@@ -319,6 +319,20 @@
           "items": {
             "$ref": "#/$defs/RequirementGrant"
           }
+        },
+        "actions": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          }
         }
       },
       "additionalProperties": false

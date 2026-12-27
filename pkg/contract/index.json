@@ -174,14 +174,14 @@
     {
       "id": "sdk/resource@5",
       "native": "ResourceWire",
-      "revision": 25,
+      "revision": 26,
       "kind": [
         "proto",
         "wire-json",
         "traits"
       ],
       "direction": "both",
-      "digest": "sha256:44a9f98ea079d04762c2512900490c00b587b6a998f5f1ac8dc2988db3d26235",
+      "digest": "sha256:6aaa120b62f020691df3ec6e0e2ef55f849cb3dbb5c04ae89e644b5e4bf1bfa5",
       "items": [
         {
           "key": "enum:omniview.sdk.common.v1.ConnectionAutoConnectRetry",
@@ -684,6 +684,10 @@
           "since": 10
         },
         {
+          "key": "negotiated:trait:actionFormPaths",
+          "since": 26
+        },
+        {
           "key": "negotiated:trait:actionPlan",
           "since": 25
         },
@@ -738,6 +742,10 @@
         {
           "key": "negotiated:trait:connectionTarget",
           "since": 11
+        },
+        {
+          "key": "negotiated:trait:connectionUnpromptedSignIn",
+          "since": 26
         },
         {
           "key": "negotiated:trait:connectionWait",
@@ -860,6 +868,10 @@
           "since": 10
         },
         {
+          "key": "trait:actionFormPaths",
+          "since": 26
+        },
+        {
           "key": "trait:actionPlan",
           "since": 25
         },
@@ -930,6 +942,10 @@
         {
           "key": "trait:connectionTarget",
           "since": 11
+        },
+        {
+          "key": "trait:connectionUnpromptedSignIn",
+          "since": 26
         },
         {
           "key": "trait:connectionWait",
@@ -2925,12 +2941,12 @@
     {
       "id": "sdk/manifest@1",
       "native": "ManifestMajor",
-      "revision": 5,
+      "revision": 6,
       "kind": [
         "schema"
       ],
       "direction": "produced",
-      "digest": "sha256:d09cc59d8dea34774288d693cc62dfd58b4dd0da0e1e50f6fae474550b7afef2",
+      "digest": "sha256:ea9853a4b301c38b43bd15517fd1559330790ce824e4407118509474af64d3f6",
       "items": [
         {
           "key": "key:accent",
@@ -3011,6 +3027,10 @@
         {
           "key": "key:exports.connections",
           "since": 0
+        },
+        {
+          "key": "key:exports.connections.actions",
+          "since": 6
         },
         {
           "key": "key:exports.connections.grants",

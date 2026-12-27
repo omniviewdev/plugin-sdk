@@ -75,6 +75,7 @@ A wrong type, plugin name, label or action passes the type check and the build, 
 | `action.parameter`, error | It fills a parameter that the action does not take, or one that is not text. A required text parameter that it leaves out is a warning: the person is asked for it. |
 | `offers.same-label`, warning | Two tabs, items, panels or columns at one point have the same label and can stand on one page: not where their conditions want two values of one label or field, two providers or two types. |
 | `check.not-run`, warning | A check is of a type of another plugin that `requires` does not ask to `enumerate`, so it never runs. See [checks on a shared type](connections.md#checks-on-a-shared-type). |
+| `views.provider`, warning | A view names another plugin as `provider`. The app draws a view only of a plugin's own types yet, so it draws this one nowhere. |
 
 What could not be looked at is named in a `not compared:` line, and the verdict is then not `pass`: the offers of a UI that was not built (`--quick`), the actions of a backend built with an SDK before v0.82.0 or whose description cannot be used, or an action without `fill` that your backend does not declare, which may belong to the plugin of the page. A mistake written the same way everywhere, or one that stands alone, is not found.
 
@@ -179,7 +180,9 @@ An archive may be 1 GiB, compressed and not, and hold 16,384 entries of regular 
 
 ## Check a view
 
-A view file is the Overview of one type of object, written as data in YAML: no code, no Node, no backend. `ov view check` says whether a file holds to the format, and what a sample object has at each of its paths. A plugin [names its view files in `plugin.yaml`](capabilities.md#the-views-capability). No Omniview release reads view files yet.
+A view file is the Overview of one type of object, written as data in YAML: no code, no Node, no backend. `ov view check` says whether a file holds to the format, and what a sample object has at each of its paths. A plugin [names its view files in `plugin.yaml`](capabilities.md#the-views-capability). Omniview 0.37 will be the first release that reads view files, and it is not out yet: write `min_ide_version: 0.37.0`.
+
+**The app draws a view only of a plugin's own types yet.** The example below is of a type of the `kubernetes` plugin, so a file of another plugin with these lines is not drawn: `ov view check` and `ov plugin check` warn of it. For a type of your own plugin, leave `provider` out.
 
 ```yaml
 # yaml-language-server: $schema=view.schema.json

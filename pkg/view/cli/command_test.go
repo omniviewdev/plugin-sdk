@@ -214,3 +214,28 @@ func TestCheckWarnsOfAnUnusualType(t *testing.T) {
 	assert.Equal(t, "views/a.yaml: warning: /type: Not checked: the type, which is not written as namespace:name "+
 		"or a plain word. Fix: Write it as the plugin's catalog does.\nok · 1 view, 0 errors, 1 warning\n", out)
 }
+
+func TestCheckWarnsOfAViewOfAnotherPluginsType(t *testing.T) {
+	t.Chdir(t.TempDir())
+	write(t, "views/a.yaml", "provider: other\n"+good)
+	status, out, _ := run("check")
+	assert.Equal(t, 0, status, "a warning fails nothing")
+	assert.Contains(t, out, "views/a.yaml: warning: /provider: Omniview draws a view only of a plugin's own types, ")
+	assert.Contains(t, out, "no plugin.yaml that can be read says")
+
+	write(t, "plugin.yaml", "id: shelf\nversion: 0.1.0\ncapabilities: [views]\nviews: {files: [views/a.yaml]}\n")
+	_, out, _ = run("check")
+	assert.Contains(t, out, "views/a.yaml: warning: /provider: Omniview draws no view of another plugin's type yet")
+	// A view in a folder below views/ is of the same plugin.
+	write(t, "views/pools/b.yaml", "provider: shelf\n"+good)
+	_, out, _ = run("check", "views/pools")
+	assert.NotContains(t, out, "/provider")
+	// The folder of the views may be the one that ov runs in.
+	t.Chdir("views")
+	_, out, _ = run("check", "a.yaml")
+	assert.Contains(t, out, "another plugin's type")
+
+	write(t, "a.yaml", "provider: shelf\n"+good)
+	_, out, _ = run("check", "a.yaml")
+	assert.NotContains(t, out, "/provider")
+}

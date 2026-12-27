@@ -14,6 +14,7 @@ import (
 	"unicode"
 
 	"github.com/omniviewdev/plugin-sdk/pkg/contract"
+	"github.com/omniviewdev/plugin-sdk/pkg/view"
 )
 
 // Format is the format name of a report, as schema/contract/check-report/v1.json spells it.
@@ -69,6 +70,7 @@ const (
 	RuleNeverRuns       = "check.not-run"
 	RuleViewUnnamed     = "views.unnamed"
 	RuleViewMinimum     = "views.min-version"
+	RuleViewProvider    = "views.provider"
 )
 
 // hints says, for every rule of this package and of the K table, what to do about its finding. hintOf knows the rest.
@@ -105,19 +107,21 @@ var hints = map[string]string{
 	RuleSameLabel:       "Give each its own label.",
 	RuleNeverRuns:       "Ask to enumerate the type under requires.connections, or take the check out.",
 	RuleViewUnnamed:     "Name it under views.files, or take it out of views/.",
-	RuleViewMinimum:     "Write min_ide_version: the first release of Omniview that reads view files.",
-	"K001":              "The app has no such part: update the app, or do without the part.",
-	"K002":              "The app has another major of this part: build against the app's version of the packages.",
-	"K003":              "The plugin needs a newer app than this: say so with min_ide_version, or use an older package.",
-	"K004":              "The app lacks this item: update the app, or do without it.",
-	"K005":              "Build again and pack again: the facts must be of this build.",
-	"K006":              "Declare in plugin.yaml what the binary serves, and nothing more.",
-	"K007":              "Build the UI with omniviewBundleV1() and pack with ov plugin pack.",
-	"K008":              "Publish the plugin that owns this part first.",
-	"K009":              "Correct plugin.yaml.",
-	"K010":              "Correct the data file named.",
-	"K011":              "Correct the type error named.",
-	"K012":              "Correct what the probe names.",
+	RuleViewMinimum: "Write min_ide_version: " + view.FirstRelease +
+		", the first release of Omniview that reads view files.",
+	RuleViewProvider: "Remove provider for a type of your own plugin.",
+	"K001":           "The app has no such part: update the app, or do without the part.",
+	"K002":           "The app has another major of this part: build against the app's version of the packages.",
+	"K003":           "The plugin needs a newer app than this: say so with min_ide_version, or use an older package.",
+	"K004":           "The app lacks this item: update the app, or do without it.",
+	"K005":           "Build again and pack again: the facts must be of this build.",
+	"K006":           "Declare in plugin.yaml what the binary serves, and nothing more.",
+	"K007":           "Build the UI with omniviewBundleV1() and pack with ov plugin pack.",
+	"K008":           "Publish the plugin that owns this part first.",
+	"K009":           "Correct plugin.yaml.",
+	"K010":           "Correct the data file named.",
+	"K011":           "Correct the type error named.",
+	"K012":           "Correct what the probe names.",
 }
 
 // hintOf is what to do about a finding of the rule.

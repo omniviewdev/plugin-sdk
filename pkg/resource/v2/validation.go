@@ -252,7 +252,19 @@ func validateConfiguredKeys(connection reflect.Value) error {
 	if err := validateFormerIDs(former); err != nil {
 		return err
 	}
+	if err := validateUnpromptedSignIn(connection.FieldByName("UnpromptedSignIn").String()); err != nil {
+		return err
+	}
 	return validateConnectionTarget(connection.FieldByName("Target").String())
+}
+
+// validateUnpromptedSignIn admits no sign-in, or a key of bounded visible ASCII. The error holds none of it.
+func validateUnpromptedSignIn(key string) error {
+	unseen := func(r rune) bool { return r < '!' || r > '~' }
+	if len(key) > types.MaxUnpromptedSignInBytes || strings.ContainsFunc(key, unseen) {
+		return invalid("the sign-in key of a connection is too long or not visible ASCII")
+	}
+	return nil
 }
 
 // validateConnectionTarget admits what a connection says it reaches: nothing, or bounded visible ASCII. The error holds
@@ -1328,8 +1340,9 @@ func validateNativeQueryDescriptors(queries []NativeQueryDescriptor) error {
 		if err := actionValidationError(sdkaction.ValidateSchema(query.InputSchema)); err != nil {
 			return err
 		}
-		if query.InputSchema.HasFormHints() {
-			return invalid("a native query input takes no schema title or default")
+		// Only an action's catalog is sent without these to a host that does not read them: a query's is sent as it is.
+		if query.InputSchema.HasFormHints() || query.InputSchema.HasFormPaths() {
+			return invalid("a native query input takes no schema title, default or path")
 		}
 	}
 	return nil
