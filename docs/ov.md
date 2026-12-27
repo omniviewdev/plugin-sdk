@@ -265,7 +265,7 @@ Without a `cell`, a row or a column draws any plain value as it stands: a text, 
 | `text` | A text | |
 | `number` | A number | Optional, any unit: `percent` is 0 to 100, `ratio` 0 to 1 |
 | `bool` | `true` or `false`, also as the texts `"true"` and `"false"` | |
-| `age`, `time` | A time of RFC 3339 | |
+| `age`, `time` | A time of RFC 3339 with its zone, such as `2026-11-17T02:08:43Z` or `2026-11-17T03:08:43+01:00`: a capital `T` and `Z`, and no leap second | |
 | `duration` | A text such as `30s`, `1m` (a minute), `720h` or `1h30m`, or ISO 8601 without years and months (`PT1M`, `P1D`) | `seconds`, for a field that is a number |
 | `status` | A word, with the role that `roles` gives it | |
 | `quantity` | A number, or a text such as `1500m` or `384Gi` | Required |
