@@ -3,6 +3,17 @@
 The contract changes of each release of the SDK, from the snapshots of its surfaces (pkg/contract/snapshots).
 Written by hack/release.sh; do not edit a section by hand.
 
+## v0.81.1 - 2026-12-27
+
+### Contract changes
+
+No contract changes.
+
+## Notes for plugin authors: v0.81.1
+
+- A check's condition is tried first, and its bindings are read only when the verdict needs them: an object that the
+  condition clears is no longer "not checked" because the login may not read what a binding lists.
+
 ## v0.81.0 - 2026-12-27
 
 ### Contract changes
