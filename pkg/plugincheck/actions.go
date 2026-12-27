@@ -483,15 +483,14 @@ func listOf(names []string) string {
 	return strings.Join(names, ", ")
 }
 
-// checkNeverRuns says the checks of a type of a plugin that this one requires and does not ask to enumerate: Omniview
-// runs a check on the connection of another plugin where the type is lent for that.
+// checkNeverRuns says the checks of a type of another plugin that this one does not ask to enumerate: Omniview runs a
+// check on the connection of another plugin where the type is lent for that.
 func (c *checker) checkNeverRuns() {
-	if c.meta.Requires == nil {
-		return
-	}
 	required := map[string][]config.ConnectionPair{}
-	for _, connection := range c.meta.Requires.Connections {
-		required[connection.Plugin] = connection.Pairs()
+	if c.meta.Requires != nil {
+		for _, connection := range c.meta.Requires.Connections {
+			required[connection.Plugin] = connection.Pairs()
+		}
 	}
 	for file, held := range c.checkPacks() {
 		data, err := c.read(file, maxSourceBytes)
@@ -500,8 +499,7 @@ func (c *checker) checkNeverRuns() {
 		}
 		for _, declared := range held.Checks {
 			provider, typ := declared.Target.Provider, declared.Target.Type
-			asked, requires := required[provider]
-			if !requires || provider == c.meta.ID || slices.ContainsFunc(asked, func(pair config.ConnectionPair) bool {
+			if provider == c.meta.ID || slices.ContainsFunc(required[provider], func(pair config.ConnectionPair) bool {
 				return pair.Operation == "enumerate" && typeselect.Overlaps(pair.ResourceType, typ)
 			}) {
 				continue

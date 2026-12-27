@@ -717,6 +717,12 @@ checks:
 		`type of kubernetes that requires.connections does not ask to enumerate, so it never runs.`},
 		silent(report), report.Findings)
 
+	// With nothing asked of the other plugin it never runs either.
+	asked := plugin["plugin.yaml"]
+	plugin["plugin.yaml"] = strings.Replace(asked, requiring, "", 1)
+	require.Len(t, silent(check(t, plugincheck.Options{Dir: write(t, plugin), Quick: true})), 1)
+	plugin["plugin.yaml"] = asked
+
 	// Once the type is asked for to be enumerated, Omniview may run it.
 	plugin["plugin.yaml"] = strings.Replace(plugin["plugin.yaml"], "[catalog, get, update]", "[catalog, enumerate]", 1)
 	require.Empty(t, silent(check(t, plugincheck.Options{Dir: write(t, plugin), Quick: true})))

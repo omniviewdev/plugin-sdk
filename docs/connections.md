@@ -91,7 +91,7 @@ Omniview 0.37 runs a plugin's check on another plugin's connection. The check na
 
 - the owner lends the type, which is neither sensitive nor hidden from agents;
 - a check of the owner's, or one the person wrote, reads the type already, and reads bodies if yours does: your check opens no source of its own;
-- your check reads no signal and no fact of the owner's plugin, only what the host derives from the object. A body is masked as every shared read is, and no action is bound.
+- your check reads no signal and no fact of the owner's plugin, only what the host derives from the object. A body is masked as every shared read is, and a check that is lent the type only to read offers no action.
 
 The Checks page of the connection says why a check did not run. When the sharing ends, what was found goes with it.
 

@@ -186,6 +186,11 @@ func TestDataOnlyChecksRequireToReadOnlyOfANamedRelease(t *testing.T) {
 	require.NoError(t, load(checks, release, "[catalog, get, enumerate]"))
 	require.NoError(t, load(checks, "min_ide_version: \"1.0.0\"\n", "[enumerate]"))
 	require.ErrorContains(t, load(checks, release, "[enumerate, update]"), "to read only")
+	var granted config.PluginMeta
+	require.ErrorContains(t, granted.Load(strings.NewReader("id: acme-widgets\n"+checks+release+checkPacks+
+		"requires:\n  connections:\n    - plugin: owner\n      grants:\n"+
+		"        - {operations: [enumerate], resource_types: [widgets]}\n"+
+		"        - {operations: [update], resource_types: [widgets]}\n")), "to read only")
 	require.ErrorContains(t, load(checks, "min_ide_version: \"0.36.9\"\n", "[enumerate]"), "need min_ide_version")
 }
 
