@@ -5,7 +5,8 @@ The SDK for creating plugins in Omniview, the Integrated DevOps Environment
 ## Plugin author documentation
 
 Start with the [plugin author guides](docs/README.md),
-[run the read-only plugin quickstart](docs/quickstart.md), or
+[run the read-only plugin quickstart](docs/quickstart.md),
+[start a plugin that is only UI](templates/ui/README.md), or
 [build a theme plugin without code](docs/themes.md).
 Use the [resource API reference](docs/resource-v2-api.md) for signatures and
 contracts, or [agent-only work](docs/capabilities.md#agent-only-work) for what an agent may run.

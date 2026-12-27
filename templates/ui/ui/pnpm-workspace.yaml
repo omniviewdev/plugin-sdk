@@ -2,6 +2,8 @@ packages: []
 linkWorkspacePackages: false
 autoInstallPeers: false
 strictPeerDependencies: true
+# A Node that the tools do not run on stops the install and says which one is needed (`engines` in package.json).
+engineStrict: true
 # The Omniview packages of one release are installed together, also on the day they are published.
 minimumReleaseAgeExclude:
   - '@omniviewdev/*'

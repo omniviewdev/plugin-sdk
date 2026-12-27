@@ -2,5 +2,7 @@ id: template-ui
 name: Template UI
 version: 0.1.0
 description: A plugin with one page and one tab.
+# No `min_ide_version` yet: the builds of Omniview that draw this page still call themselves 0.35.2, and would refuse the
+# plugin if it named 0.37.0. Set it once Omniview 0.37 is released.
 capabilities:
   - ui
