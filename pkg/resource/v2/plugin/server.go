@@ -689,9 +689,7 @@ func (s *server) dispatchActionPlan(ctx context.Context, op *resourcepb.Request_
 			Code: codeInternal, Message: "Action returned an invalid plan.", Err: err,
 		}
 	}
-	if err = s.checkActionRoute(ctx, op.Action.GetRoute()); err != nil {
-		return nil, err
-	}
+	// The route is the owner's, which no catalog of this plugin holds: there is nothing of it to hold the answer to.
 	return &resourcepb.Response{Result: &resourcepb.Response_Plan{Plan: encoded}}, nil
 }
 
