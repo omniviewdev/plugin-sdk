@@ -85,6 +85,29 @@ An operation of one grant never reaches a type of another, and what two grants h
 
 An older host never lends more than the newer one means. Omniview 0.36.0 ignores `grants` and lends the first block alone, so keep in it what such a host is to lend (it needs a first block: without one it drops the plugin). A host built with plugin SDK v0.57 to v0.81 refuses the manifest for the unknown key. Publish with a `min_ide_version` of the first Omniview that reads `grants`: it keeps the release from older stable versions only, since a preview or nightly build passes it and refuses the package itself.
 
+### Let another plugin's check suggest your actions
+
+A check of a plugin that borrows your type may offer a fix that runs **your** action on the object. Omniview offers it only where both of these hold:
+
+- the type is lent to that plugin for a read **and `update`**;
+- the export names the action in `actions`.
+
+```yaml
+exports:
+  connections:
+    operations: [catalog, get, enumerate, update]
+    resource_types: [k8s:apps/deployments]
+    actions: [restart, scale]
+```
+
+The action runs as your plugin's own: your dry run, your expected revision and the person's yes, in a window that names the plugin that suggests it and shows every value it runs with. You are not told of the check, and the borrower is told nothing of the run.
+
+Name only an action whose worst use with another author's parameters you accept. It can do more than change that one object. Omniview never offers one that is destructive, plans over chosen objects (`accepts`), or has no dry run, whatever the list says.
+
+A list holds 1 to 100 action ids of at most 128 bytes, and needs a type lent for `update`. It names actions for every type the export lends for `update`. No list opens no action.
+
+**Versions.** Omniview 0.36.0 ignores the key. A host built with a plugin SDK before this one refuses the manifest for the unknown key, as for `grants`.
+
 ## Wire the controller and hooks
 
 `pkg/resource/v2/provider_options.go` — contextual declarations from [source](../pkg/resource/v2/provider_options.go), with comments omitted. These types use that package's `context`, `types`, and resource declarations.
