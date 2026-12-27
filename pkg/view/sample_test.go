@@ -377,15 +377,18 @@ func TestUnfit(t *testing.T) {
 		{"k8s:networking.k8s.io/networkpolicies", "{apiVersion: networking.k8s.io/v1, kind: NetworkPolicy, a: x}"},
 		{"k8s:gateway.networking.k8s.io/gateways", "{apiVersion: gateway.networking.k8s.io/v1, kind: Gateway, a: x}"},
 		{"elbv2::v1::LoadBalancer", "{a: x}"},
+		// A type that names no group says nothing of an apiVersion and a kind.
+		{"helm:releases", "{apiVersion: v1, kind: Secretive, a: x}"},
+		// A plural need not follow English: the group is right and the paths are there.
+		{"k8s:metrics.k8s.io/pods", "{apiVersion: metrics.k8s.io/v1beta1, kind: PodMetrics, a: x}"},
 		{"run", "{a: x}"},
 	} {
 		assert.Nil(t, of(fits[0], fits[1]), "%s of %s", fits[0], fits[1])
 	}
 	for _, other := range [][2]string{
 		{"k8s:karpenter.sh/nodepool", "{apiVersion: karpenter.sh/v1, kind: NodePool, a: x}"},
-		{"k8s:karpenter.sh/nodeclaims", "{apiVersion: karpenter.sh/v1, kind: NodePool, a: x}"},
+		{"k8s:karpenter.sh/nodeclaims", "{apiVersion: karpenter.sh/v1, kind: NodePool, b: x}"},
 		{"k8s:apps/deployments", "{apiVersion: v1, kind: Deployment, a: x}"},
-		{"elbv2::v1::LoadBalancer", "{apiVersion: v1, kind: Pod, a: x}"},
 	} {
 		unfit := of(other[0], other[1])
 		require.NotNil(t, unfit, "%s of %s", other[0], other[1])

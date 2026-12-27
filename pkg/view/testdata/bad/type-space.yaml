@@ -1,5 +1,5 @@
 format: omniview.view/v1
 kind: detail
-type: banana
+type: acme widgets
 sections:
   - {id: fields, kind: fields}

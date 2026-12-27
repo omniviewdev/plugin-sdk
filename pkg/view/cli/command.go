@@ -8,6 +8,8 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"text/tabwriter"
@@ -55,12 +57,13 @@ func checkCommand() *cobra.Command {
 		Long: "Check view files, by default those of the folder views: every .yaml and .yml file of a folder that is " +
 			"named. The problems of a file are said at once, with file, line, place and what to write, at most 64 of " +
 			"them. A fault of the YAML itself, such as an anchor or a repeated key, is said one at a time.\n\n" +
-			"With --object, a sample object of the type, in YAML or JSON as kubectl get -o yaml writes one, each path " +
+			"With --object, a sample object of the type, in YAML or JSON, each path " +
 			"of a view also says what the sample has there: its shape and the first 40 characters of its value, or " +
 			"with --values the whole value. A value that may be secret is (hidden) either way. A path that the " +
 			"sample has nothing at is no error. A sample whose apiVersion and kind are those of another type, or that " +
 			"has nothing at any path, is one.\n\n" +
-			"The check is offline: it does not ask whether a type exists.\n\n" +
+			"The check is offline: it cannot tell whether a type exists, and warns of it unless the apiVersion and kind " +
+			"of a sample confirm it. A warning fails nothing.\n\n" +
 			"Exit status: 0 no error, 1 errors, 2 command usage, 5 a file cannot be read.",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if cmd.Flags().Changed("object") && object == "" {
@@ -141,6 +144,25 @@ type report struct {
 	NotCompared []string `json:"notCompared,omitempty"`
 	Views       int      `json:"views"`
 	Errors      int      `json:"errors"`
+	Warnings    int      `json:"warnings"`
+}
+
+// usualType is how a catalog mostly writes the id of a type: a name in a namespace, such as <namespace>:<name>, or a
+// plain word. Nothing says that it must.
+var usualType = regexp.MustCompile(`^([a-z][a-z0-9_.-]*(::?[A-Za-z0-9_./-]+)+|[A-Za-z][A-Za-z0-9_-]*)$`)
+
+// unchecked warns that nothing here says whether there is such a type as the view's.
+func (r *report) unchecked(file, resourceType string) {
+	issue := view.Issue{
+		File: file, Path: "/type", Message: "Not checked: the type.",
+		Hint: "Compare it with the plugin's catalog: this check is offline.",
+	}
+	if !usualType.MatchString(resourceType) {
+		issue.Message = "Not checked: the type, which is not written as namespace:name or a plain word."
+		issue.Hint = "Write it as the plugin's catalog does."
+	}
+	r.Findings = append(r.Findings, finding{Severity: "warning", Issue: issue})
+	r.Warnings++
 }
 
 // add puts an issue among the findings and counts it, with those that it says were left out.
@@ -170,30 +192,40 @@ func check(paths []string, object string, wholeValues bool) (report, error) {
 	for _, issue := range issues {
 		out.add(issue)
 	}
+	confirmed := make([]bool, len(results))
 	if object != "" {
-		out.compare(sample, files, results)
+		confirmed = out.compare(sample, files, results)
+	}
+	for i := range results {
+		if results[i].View.Type != "" && !confirmed[i] {
+			out.unchecked(files[i].Name, results[i].View.Type)
+		}
 	}
 	return out, nil
 }
 
-// compare reads each view against the sample. A view whose type the sample is not of is an error, but where the sample
-// is one of another view of the set: that view is then left out.
-func (r *report) compare(sample view.Object, files []view.File, results []view.Result) {
+// compare reads each view against the sample, and says of which views the sample confirms the type. A view whose type
+// the sample is not of is an error, but where the sample is one of another view of the set: that view is then left out.
+// A plugin has one view of a type, so a sample that confirms the type of one view is of no other.
+func (r *report) compare(sample view.Object, files []view.File, results []view.Result) []bool {
 	readings := make([][]view.Reading, len(results))
 	unfit := make([]*view.Unfit, len(results))
+	confirmed := make([]bool, len(results))
 	fits := false
 	for i := range results {
 		readings[i] = sample.Read(results[i].View)
 		unfit[i] = sample.Unfit(results[i].View, readings[i])
+		confirmed[i] = sample.Confirms(results[i].View)
 		fits = fits || unfit[i] == nil && results[i].View.Type != ""
 	}
+	known := slices.Contains(confirmed, true)
 	for i := range results {
 		name := files[i].Name
+		if known && !confirmed[i] && results[i].View.Type != "" || unfit[i] != nil && unfit[i].MayBeOther && fits {
+			r.NotCompared = append(r.NotCompared, name)
+			continue
+		}
 		if unfit[i] != nil {
-			if unfit[i].MayBeOther && fits {
-				r.NotCompared = append(r.NotCompared, name)
-				continue
-			}
 			issue := unfit[i].Issue
 			issue.File = name
 			r.add(issue)
@@ -209,6 +241,7 @@ func (r *report) compare(sample view.Object, files []view.File, results []view.R
 			}
 		}
 	}
+	return confirmed
 }
 
 // readViews reads the files that paths name, and the view files of the folders among them.
@@ -292,7 +325,7 @@ func writeText(out io.Writer, r report) error {
 		if at != "" {
 			text.WriteString(printable(at) + ": ")
 		}
-		text.WriteString("error: ")
+		text.WriteString(f.Severity + ": ")
 		if f.Path != "" {
 			text.WriteString(f.Path + ": ")
 		}
@@ -334,7 +367,8 @@ func writeText(out io.Writer, r report) error {
 	if r.Errors > 0 {
 		verdict = "failed"
 	}
-	text.WriteString(verdict + " · " + counted(r.Views, "view") + ", " + counted(r.Errors, "error") + "\n")
+	text.WriteString(verdict + " · " + counted(r.Views, "view") + ", " + counted(r.Errors, "error") + ", " +
+		counted(r.Warnings, "warning") + "\n")
 	_, err := io.WriteString(out, text.String())
 	return err
 }

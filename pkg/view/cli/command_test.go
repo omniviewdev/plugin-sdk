@@ -31,6 +31,17 @@ func write(t *testing.T, name, content string) {
 	require.NoError(t, os.WriteFile(name, []byte(content), 0o600))
 }
 
+// unchecked is the warning of a view whose type nothing has confirmed, as a line and as a finding of JSON.
+func unchecked(file string) string {
+	return file + ": warning: /type: Not checked: the type. Fix: Compare it with the plugin's catalog: " +
+		"this check is offline.\n"
+}
+
+func uncheckedJSON(file string) string {
+	return `{"severity": "warning", "file": "` + file + `", "path": "/type", "message": "Not checked: the type.",
+		"hint": "Compare it with the plugin's catalog: this check is offline."}`
+}
+
 const good = `format: omniview.view/v1
 kind: detail
 type: acme::v1::Widget
@@ -54,7 +65,7 @@ func TestCheckSaysTheErrorsWithFileLineAndFix(t *testing.T) {
 	assert.Empty(t, diagnostics)
 	assert.Equal(t, "views/a.yaml:10: error: /sections/0/rows/1/label: "+
 		"A label is at most 3 words. Fix: Shorten the label.\n"+
-		"failed · 1 view, 1 error\n", out)
+		unchecked("views/a.yaml")+"failed · 1 view, 1 error, 1 warning\n", out)
 }
 
 func TestCheckSaysWhatTheSampleHas(t *testing.T) {
@@ -64,15 +75,17 @@ func TestCheckSaysWhatTheSampleHas(t *testing.T) {
 
 	status, out, _ := run("check", "views/", "--object", "sample.yaml")
 	assert.Equal(t, 0, status, "a value that is merely absent is no error")
-	assert.Equal(t, "views/nodepool.yaml  /sections/0/rows/0/value  /status/cpu   \"40\"  amount, cores\n"+
+	assert.Equal(t, unchecked("views/nodepool.yaml")+
+		"views/nodepool.yaml  /sections/0/rows/0/value  /status/cpu   \"40\"  amount, cores\n"+
 		"views/nodepool.yaml  /sections/0/rows/1/value  /spec/memory  nothing there\n"+
-		"ok · 1 view, 0 errors\n", out)
+		"ok · 1 view, 0 errors, 1 warning\n", out)
 
 	status, out, _ = run("check", "views/nodepool.yaml", "--object=sample.yaml", "--json")
 	assert.Equal(t, 0, status)
 	var report map[string]any
 	require.NoError(t, json.Unmarshal([]byte(out), &report))
-	assert.JSONEq(t, `{"findings": [], "views": 1, "errors": 0, "values": [
+	assert.JSONEq(t, `{"findings": [`+uncheckedJSON("views/nodepool.yaml")+`], "views": 1, "errors": 0, "warnings": 1,
+		"values": [
 		{"file": "views/nodepool.yaml", "path": "/sections/0/rows/0/value", "pointer": "/status/cpu",
 		 "state": "present", "value": "\"40\"", "note": "amount, cores"},
 		{"file": "views/nodepool.yaml", "path": "/sections/0/rows/1/value", "pointer": "/spec/memory", "state": "absent"}
@@ -85,10 +98,11 @@ func TestCheckGivesTheSameFindingsAsJSON(t *testing.T) {
 	write(t, "b.yaml", good)
 	status, out, _ := run("check", "a.yaml", "b.yaml", "a.yaml", "--json")
 	assert.Equal(t, 1, status)
-	assert.JSONEq(t, `{"views": 2, "errors": 1, "findings": [{
+	assert.JSONEq(t, `{"views": 2, "errors": 1, "warnings": 2, "findings": [{
 		"severity": "error", "file": "b.yaml", "line": 3, "path": "/type",
 		"message": "A plugin has one view of a type, and another file has the view of this one.",
-		"hint": "Join the sections into a.yaml and remove this file."}]}`, out)
+		"hint": "Join the sections into a.yaml and remove this file."},
+		`+uncheckedJSON("a.yaml")+`, `+uncheckedJSON("b.yaml")+`]}`, out)
 }
 
 func TestCheckCountsWhatItLeftOut(t *testing.T) {
@@ -97,7 +111,7 @@ func TestCheckCountsWhatItLeftOut(t *testing.T) {
 	status, out, _ := run("check", "a.yaml")
 	assert.Equal(t, 1, status)
 	assert.Contains(t, out, "error: and ")
-	assert.Contains(t, out, "failed · 1 view, 120 errors\n")
+	assert.Contains(t, out, "failed · 1 view, 120 errors, 1 warning\n")
 }
 
 func TestCheckRefusesWhatItCannotRead(t *testing.T) {
@@ -175,11 +189,12 @@ func TestCheckRefusesASampleThatIsNotOfTheType(t *testing.T) {
 	write(t, "views/claim.yaml", claims)
 	status, out, _ = run("check", "--object", "pool.yaml")
 	assert.Equal(t, 0, status, out)
-	assert.Contains(t, out, "not compared: views/claim.yaml, the sample is not of its type\nok · 2 views, 0 errors\n")
+	assert.Contains(t, out, "not compared: views/claim.yaml, the sample is not of its type\n"+
+		"ok · 2 views, 0 errors, 1 warning\n")
 	assert.NotContains(t, out, "views/claim.yaml  /")
 	status, out, _ = run("check", "--object", "pod.yaml")
 	assert.Equal(t, 1, status)
-	assert.Contains(t, out, "failed · 2 views, 2 errors")
+	assert.Contains(t, out, "failed · 2 views, 2 errors, 2 warnings")
 }
 
 func TestCheckRefusesAnIndexThatTheSampleShows(t *testing.T) {
@@ -189,4 +204,13 @@ func TestCheckRefusesAnIndexThatTheSampleShows(t *testing.T) {
 	status, out, _ := run("check", "--object", "sample.yaml")
 	assert.Equal(t, 1, status)
 	assert.Contains(t, out, "views/a.yaml: error: /sections/0/rows/1/value: A path has no index")
+}
+
+func TestCheckWarnsOfAnUnusualType(t *testing.T) {
+	t.Chdir(t.TempDir())
+	write(t, "views/a.yaml", strings.Replace(good, "acme::v1::Widget", "widgets/Widget", 1))
+	status, out, _ := run("check")
+	assert.Equal(t, 0, status, "a warning fails nothing")
+	assert.Equal(t, "views/a.yaml: warning: /type: Not checked: the type, which is not written as namespace:name "+
+		"or a plain word. Fix: Write it as the plugin's catalog does.\nok · 1 view, 0 errors, 1 warning\n", out)
 }

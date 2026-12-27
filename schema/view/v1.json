@@ -567,7 +567,7 @@
     },
     "type": {
       "maxLength": 256,
-      "pattern": "^(k8s:([a-z0-9]([a-z0-9.-]*[a-z0-9])?)?/[a-z][a-z0-9-]*|[a-z][a-z0-9-]*::v[0-9]+::[A-Za-z][A-Za-z0-9]*|[a-z][a-z0-9_-]*)$",
+      "pattern": "^[^*\\s]+$",
       "type": "string"
     }
   },

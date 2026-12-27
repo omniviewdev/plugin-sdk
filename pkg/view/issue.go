@@ -8,7 +8,8 @@ import (
 )
 
 // Issue is one problem of a view file. Its message and hint are fixed sentences and its path is made of the names of
-// the format and of positions, so it holds nothing that the file chose.
+// the format and of positions, so it holds nothing that the file chose, but one thing: the message of a wrong role says
+// the role where it is a bare word of at most 16 letters, - or _.
 type Issue struct {
 	// File is the name of the file, as the caller of Check gave it. It is empty for Decode, for Resolve and for a
 	// problem of all the files together.

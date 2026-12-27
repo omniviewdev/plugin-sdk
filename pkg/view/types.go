@@ -4,12 +4,12 @@
 //
 //	format: omniview.view/v1
 //	kind: detail
-//	type: k8s:karpenter.sh/nodepools
+//	type: example:apps.example.com/pools
 //	sections:
 //	  - id: limits
 //	    kind: meters
 //	    title: Limits
-//	    items:
+//	    meters:
 //	      - {id: cpu, label: CPU, value: /status/resources/cpu, of: /spec/limits/cpu, unit: cores}
 //
 // The file is not trusted. It holds pictures, names and values: no member holds a sentence, a function, an expression,
@@ -18,7 +18,8 @@
 //
 // [Decode] reads one file and [Check] the files of one plugin. [Resolve] asks a catalog whether the type of a view is
 // there, and [Object] says what a sample object has at the paths of a view. An [Issue] names the line and the place in
-// the file and holds nothing that the file chose, so it may be written to a log.
+// the file and holds nothing that the file chose but, for a wrong role, a bare word of at most 16 letters, so it may be
+// written to a log.
 package view
 
 import (

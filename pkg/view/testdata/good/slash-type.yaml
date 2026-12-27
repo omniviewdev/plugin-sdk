@@ -1,6 +1,6 @@
+# A type of the guide of the resource contract.
 format: omniview.view/v1
 kind: detail
-provider: aws
-type: aws:elbv2/loadbalancers
+type: widgets/Widget
 sections:
   - {id: fields, kind: fields}

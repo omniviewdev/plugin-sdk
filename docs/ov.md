@@ -221,12 +221,13 @@ The problems of a file are said at once, at most 64, each with file, line, the p
 
 ```text
 views/nodepool.yaml:16: error: /sections/1/rows/0/label: A label is at most 3 words. Fix: Shorten the label.
-failed · 1 view, 1 error
+views/nodepool.yaml: warning: /type: Not checked: the type. Fix: Compare it with the plugin's catalog: this check is offline.
+failed · 1 view, 1 error, 1 warning
 ```
 
 With `--object`, each path says what the sample has: the first 40 characters of the value and how it is read, `nothing there`, `not known` for a value of another form than the cell says (`is a number, cell says text`), or `(hidden)` for a value that may be secret. `--values` shows whole values, and nothing that is hidden without it.
 
-`--object` fails, with status 1, when the sample is not one of the view's type: its `apiVersion` and `kind` are those of another type, or it has nothing at any path of the view. With several views, those of other types are left out and named. It fails too when a key of digits lands in a list, since a path has no index. A value that is absent or of another form does not fail the command.
+`--object` fails, with status 1, when the sample is not one of the view's type: its `apiVersion` and `kind` are those of another type, or it has nothing at any path of the view. A plural need not follow the rules of English: where only the plural differs and some path has a value, the type is warned of and not refused. With several views, those of other types are left out and named. It fails too when a key of digits lands in a list, since a path has no index. A value that is absent or of another form does not fail the command.
 
 ```text
 views/nodepool.yaml  /sections/0/meters/0/value  /status/resources/cpu  "40"  amount, cores
@@ -237,15 +238,9 @@ What no rule hides is printed. A value is hidden when its name, or a name beside
 
 ### The type
 
-`type` is one exact type, written as the catalog of its provider writes it. It is the `Type` that the plugin declares in its catalog.
+`type` is one exact type: the `Type` that the plugin of `provider` declares in its catalog, such as `k8s:karpenter.sh/nodepools` or `elbv2::v1::LoadBalancer`. A catalog sets no form for it, so any text of at most 256 bytes with no space and no `*` is taken.
 
-| Provider | Written | Example |
-| --- | --- | --- |
-| `kubernetes` | `k8s:<group>/<plural>`, with no group for the core types. `kubectl api-resources` lists both. | `k8s:karpenter.sh/nodepools`, `k8s:/pods` |
-| `aws` | `<service>::v1::<Kind>` | `elbv2::v1::LoadBalancer` |
-| A plugin whose types are plain words | The word, with `provider` naming the plugin, also for your own. | `provider: github-actions`, `type: run` |
-
-The check is offline: it holds a type to these forms and does not ask whether it exists.
+The check is offline and cannot tell whether there is such a type, so it warns: `Not checked: the type`. The warning says so too where a type is not written as most catalogs write one, as `namespace:name` or a plain word. A warning fails nothing. There is none where `--object` gives a sample whose `apiVersion` and `kind` are those of a type written `<namespace>:<group>/<plural>`.
 
 ### Sections
 
@@ -276,7 +271,7 @@ Without a `cell`, a row or a column draws any plain value as it stands: a text, 
 
 - The units are those of [`pkg/signals/unit`](../pkg/signals/unit): `none`, `cores`, `bytes`, `seconds`, `count`, `ratio`, `percent`, `bytes_per_second`, `count_per_second`.
 - Under `unit: seconds` an amount takes no suffix: `1m` would be a thousandth of a second to an amount and a minute to a person. Use `cell: duration`.
-- `roles` maps each status word to one of `healthy`, `running`, `progress`, `attention`, `error`, `stopped` or `info`. Put a word such as `"True"` in quotes: `roles: {"True": healthy, "False": error}`.
+- `roles` maps each status word to one of `healthy`, `running`, `progress`, `attention`, `error`, `stopped` or `info`. Put a word such as `"True"` in quotes: `roles: {"True": healthy, "False": error}`. A wrong role is said by name when it is a bare word of at most 16 letters: it is the one value of a file that a message holds.
 
 ### Paths, names and limits
 

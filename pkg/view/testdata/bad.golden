@@ -24,7 +24,7 @@ merge.yaml:5: /sections/0: A merge key is not allowed. Fix: Write the members ou
 meters-as-items.yaml:5: /sections/0/meters: The member meters is missing. Fix: Add meters with one amount or more.
 meters-as-items.yaml:8: /sections/0/items: This version has no member "items" in a meters section. Fix: Its members are id, kind, title, meters.
 missing.yaml:1: /kind: The member kind is missing. Fix: Write kind: detail.
-missing.yaml:1: /type: The member type is missing. Fix: Write the one type that the view is for, such as type: k8s:karpenter.sh/nodepools.
+missing.yaml:1: /type: The member type is missing. Fix: Write the one type that the view is for, as its catalog writes it.
 missing.yaml:1: /sections: The member sections is missing. Fix: Add sections with one section or more.
 no-sections.yaml:4: /sections: This list is empty. Fix: Add one of the sections, or remove what holds the list.
 not-yaml.yaml:4: The file is not valid YAML. Fix: Correct the YAML at this line.
@@ -67,8 +67,7 @@ type-and-provider.yaml:3: /type: A view is for one exact type. Fix: Write the id
 type-and-provider.yaml:4: /provider: This is not the id of a plugin. Fix: Write the id of the plugin that owns the type, or remove provider for a type of your own.
 type-and-provider.yaml:5: /representations/1: This representation is named twice. Fix: Keep one of the two.
 type-and-provider.yaml:5: /representations/2: A representation is 1 to 256 bytes of plain text. Fix: Write the version as the host says it.
-type-form.yaml:4: /type: A type of AWS is written <service>::v1::<Kind>. Fix: Write it such as elbv2::v1::LoadBalancer.
-types.yaml:3: /type: A type that is a plain word names its plugin. Fix: Add provider: the id of the plugin that has the type, also for your own.
+type-space.yaml:3: /type: A type is at most 256 bytes of text with no space. Fix: Write the id of the type.
 unknown-alias.yaml: An alias is not allowed. Fix: Write the value out where it is used.
 unknown-format.yaml:1: /format: This version does not know this format. Fix: Write format: omniview.view/v1, or check the file with a newer ov.
 unknown-members.yaml:4: This version does not know this member of a view. Fix: Its members are format, kind, provider, type, representations, sections.

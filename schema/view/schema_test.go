@@ -73,8 +73,6 @@ func TestSchemaAgainstTheCorpus(t *testing.T) {
 	// These are faults of how the YAML is written, which no schema sees. Every other bad file has a fault besides those
 	// of uniqueness, words and UTF-16 units, which the schema refuses too.
 	beyond := map[string]bool{
-		// A plain word is a type beside a provider, which the schema does not tie together.
-		"types.yaml":  true,
 		"anchor.yaml": true, "duplicate-key.yaml": true, "merge.yaml": true, "not-yaml.yaml": true,
 		"roles-word.yaml": true, "tag.yaml": true, "two-documents.yaml": true, "unknown-alias.yaml": true,
 	}

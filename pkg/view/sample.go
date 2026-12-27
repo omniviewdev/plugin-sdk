@@ -7,6 +7,8 @@ import (
 	"io"
 	"math"
 	"net/url"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -31,7 +33,7 @@ type Object struct {
 	secret bool
 }
 
-// ParseObject reads a sample object, in YAML or JSON, as kubectl get -o yaml writes one. It refuses an alias and a
+// ParseObject reads a sample object, in YAML or JSON. It refuses an alias and a
 // repeated key, so that a lookup is bounded and has one answer, and a List, which is not one object. A date of YAML
 // that is not quoted is the text it is written as, as a host reads the JSON of an object. Its errors are fixed
 // sentences that quote nothing.
@@ -60,8 +62,7 @@ func ParseObject(data []byte) (Object, error) {
 	kind := member(root, memberKind)
 	if kind != nil && strings.HasSuffix(kind.Value, "List") {
 		if items := member(root, memberItems); items != nil && items.Kind == yaml.SequenceNode {
-			return Object{}, errors.New("the sample is a list of objects: give one, as kubectl get <type> <name> -o yaml " +
-				"writes it")
+			return Object{}, errors.New("the sample is a list of objects: give one object, got by its name")
 		}
 	}
 	return Object{root: root, secret: kind != nil && namesSecret(kind.Value)}, nil
@@ -194,61 +195,67 @@ type Unfit struct {
 // those of another type, or it has nothing at any path of the view. It is nil where the object can be of the type.
 func (o Object) Unfit(view View, readings []Reading) *Unfit {
 	of := o.typeIs(view.Type)
-	if of == isNot {
+	present := slices.ContainsFunc(readings, func(r Reading) bool { return r.State != StateAbsent })
+	switch {
+	case of == isNot || of == otherPlural && !present:
 		return &Unfit{MayBeOther: true, Issue: Issue{
 			Path: pointerType, Message: "The sample's apiVersion and kind are not those of the view's type.",
 			Hint: "Give a sample of the type, or correct the type: it names the plural of the kind.",
 		}}
+	case len(readings) > 0 && !present:
+		return &Unfit{MayBeOther: of == mayBe, Issue: Issue{
+			Message: "The sample has nothing at any path of this view.",
+			Hint:    "Give a sample of the type of this view, or correct the paths.",
+		}}
 	}
-	if len(readings) == 0 {
-		return nil
-	}
-	for i := range readings {
-		if readings[i].State != StateAbsent {
-			return nil
-		}
-	}
-	return &Unfit{MayBeOther: of == mayBe, Issue: Issue{
-		Message: "The sample has nothing at any path of this view.",
-		Hint:    "Give a sample of the type of this view, or correct the paths.",
-	}}
+	return nil
 }
+
+// Confirms reports whether the apiVersion and the kind of the object say that it is of the type of the view.
+func (o Object) Confirms(view View) bool { return o.typeIs(view.Type) == is }
 
 // What a sample says of a type.
 type typed uint8
 
 const (
-	// mayBe is a sample that does not say what it is, or a type whose objects do not.
+	// mayBe is a sample that does not say what it is, or a type that is not written with a group.
 	mayBe typed = iota
 	is
 	isNot
+	// otherPlural is a sample of the group of the type whose kind has another plural by the rules of English, which a
+	// plural need not follow.
+	otherPlural
 )
+
+// groupedType is a type that names its group and the plural of its kind, as <namespace>:<group>/<plural>, the group
+// empty for none.
+var groupedType = regexp.MustCompile(`^[a-z][a-z0-9-]*:([a-z0-9.-]*)/([a-z][a-z0-9-]*)$`)
 
 // typeIs reads the apiVersion and the kind of a sample against a type.
 func (o Object) typeIs(resourceType string) typed {
 	version, kind := member(o.root, "apiVersion"), member(o.root, memberKind)
-	if version == nil || kind == nil || version.Value == "" || kind.Value == "" {
+	grouped := groupedType.FindStringSubmatch(resourceType)
+	if grouped == nil || version == nil || kind == nil || version.Value == "" || kind.Value == "" {
 		return mayBe
 	}
-	rest, kubernetes := strings.CutPrefix(resourceType, "k8s:")
-	if !kubernetes {
-		if serviceType.MatchString(resourceType) {
-			return isNot
-		}
-		return mayBe
-	}
-	group, plural, _ := strings.Cut(rest, "/")
-	got, _, grouped := strings.Cut(version.Value, "/")
-	if !grouped {
+	group, plural, one := grouped[1], grouped[2], strings.ToLower(kind.Value)
+	got, _, has := strings.Cut(version.Value, "/")
+	if !has {
 		got = ""
 	}
-	if got == group && isPluralOf(plural, strings.ToLower(kind.Value)) {
+	switch {
+	case got != group:
+		return isNot
+	case isPluralOf(plural, one):
 		return is
+	// The kind itself where a plural is due is a mistake, whatever the rules of a plural.
+	case plural == one:
+		return isNot
 	}
-	return isNot
+	return otherPlural
 }
 
-// isPluralOf reports whether plural is how Kubernetes writes the plural of a kind that is written one in lower case.
+// isPluralOf reports whether plural is how English writes the plural of a kind that is written one in lower case.
 func isPluralOf(plural, one string) bool {
 	switch plural {
 	case one + "s", one + "es":

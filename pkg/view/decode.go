@@ -313,11 +313,8 @@ func (d *decoder) view(root *yaml.Node) (View, int) {
 		}
 	})
 	typeLine := 0
-	d.required(m, memberType, "Write the one type that the view is for, such as type: k8s:karpenter.sh/nodepools.",
-		func(node *yaml.Node) {
-			_, named := m.values[memberProvider]
-			out.Type, typeLine = d.resourceType(node, out.Provider, named), node.Line
-		})
+	d.required(m, memberType, "Write the one type that the view is for, as its catalog writes it.",
+		func(node *yaml.Node) { out.Type, typeLine = d.resourceType(node), node.Line })
 	d.optional(m, memberRepresentations, func(node *yaml.Node) { out.Representations = d.representations(node) })
 	d.required(m, memberSections, "Add sections with one section or more.", func(node *yaml.Node) {
 		out.Sections = d.sections(node)
@@ -325,43 +322,9 @@ func (d *decoder) view(root *yaml.Node) (View, int) {
 	return out, typeLine
 }
 
-// The written forms of a type, as the catalogs of plugins write one.
-var (
-	kubernetesType = regexp.MustCompile(`^` + kubernetesForm + `$`)
-	serviceType    = regexp.MustCompile(`^` + serviceForm + `$`)
-	wordType       = regexp.MustCompile(`^` + wordForm + `$`)
-)
-
-const (
-	kubernetesForm = `k8s:([a-z0-9]([a-z0-9.-]*[a-z0-9])?)?/[a-z][a-z0-9-]*`
-	serviceForm    = `[a-z][a-z0-9-]*::v[0-9]+::[A-Za-z][A-Za-z0-9]*`
-	wordForm       = `[a-z][a-z0-9_-]*`
-
-	hintTypeForms = "Write it as the provider's catalog does: k8s:<group>/<plural> such as k8s:/pods, " +
-		"<service>::v1::<Kind> such as elbv2::v1::LoadBalancer, or a plain word beside provider."
-)
-
-// typeForm reports a type that is not written as a catalog writes one. named says that the file has a provider.
-func (d *decoder) typeForm(node *yaml.Node, text, provider string, named bool) bool {
-	kubernetes, service := kubernetesType.MatchString(text), serviceType.MatchString(text)
-	switch {
-	case provider == "kubernetes" && !kubernetes:
-		d.report(node.Line, "A type of Kubernetes is written k8s:<group>/<plural>.",
-			"Write it such as k8s:apps/deployments or k8s:/pods.")
-	case provider == "aws" && !service:
-		d.report(node.Line, "A type of AWS is written <service>::v1::<Kind>.", "Write it such as elbv2::v1::LoadBalancer.")
-	case kubernetes || service || named && wordType.MatchString(text):
-		return true
-	case wordType.MatchString(text):
-		d.report(node.Line, "A type that is a plain word names its plugin.",
-			"Add provider: the id of the plugin that has the type, also for your own.")
-	default:
-		d.report(node.Line, "A type is written as the catalog of its provider writes it.", hintTypeForms)
-	}
-	return false
-}
-
-func (d *decoder) resourceType(node *yaml.Node, provider string, named bool) string {
+// resourceType reads a type. A catalog sets no form for the id of a type, so none is asked for here: a type is held to
+// what keeps it one exact word of bounded plain text. Whether there is such a type is for Resolve, which has a catalog.
+func (d *decoder) resourceType(node *yaml.Node) string {
 	text, ok := d.text(node)
 	switch {
 	case !ok:
@@ -370,7 +333,7 @@ func (d *decoder) resourceType(node *yaml.Node, provider string, named bool) str
 			"Write the id of the type.")
 	case text == "" || strings.Contains(text, "*") || !typeselect.Valid(text):
 		d.report(node.Line, "A view is for one exact type.", "Write the id of the type, with no *.")
-	case d.typeForm(node, text, provider, named):
+	default:
 		return text
 	}
 	return ""
@@ -716,7 +679,9 @@ func (d *decoder) unit(node *yaml.Node) unit.ID {
 	return unit.ID(text)
 }
 
-// shortWord is a wrong role that is safe to say: no token or password is a handful of letters.
+// shortWord is a wrong role that an issue says: a bare word of at most 16 letters, - or _. It is the one value of a
+// file that an issue holds. A role is a word of the format's own list, written in a file that is published with its
+// plugin.
 var shortWord = regexp.MustCompile(`^[A-Za-z_-]{1,16}$`)
 
 // roles reads the role of each status word, by the rules of a type's presentation.

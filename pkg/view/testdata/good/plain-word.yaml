@@ -1,4 +1,4 @@
-# A plugin whose types are plain words names itself as provider, also for a view of its own.
+# A catalog sets no form for a type: a plain word is one.
 format: omniview.view/v1
 kind: detail
 provider: github-actions
