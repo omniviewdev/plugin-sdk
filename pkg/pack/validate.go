@@ -109,11 +109,47 @@ func (c *collector) checks(meta *config.PluginMeta) error {
 	}
 	issues := check.Validate(meta.ID, packs...)
 	if len(issues) == 0 {
-		return nil
+		return c.named(packs)
 	}
 	findings := make([]contract.Finding, len(issues))
 	for i, issue := range issues {
 		findings[i] = contract.DataFileInvalid(names[packOf(issue, packs)], issue)
+	}
+	return &InvalidError{Findings: findings}
+}
+
+// named holds the files that valid check packs name: the docs of a check and the steps of a manual fix, which a host
+// reads from the installed plugin. Every one that is not there is a finding.
+func (c *collector) named(packs []check.Pack) error {
+	var findings []contract.Finding
+	seen := map[string]bool{"": true}
+	var failed error
+	take := func(name string) {
+		if seen[name] || failed != nil {
+			return
+		}
+		seen[name] = true
+		data, err := c.file(name, check.MaxPackBytes)
+		switch {
+		case err == nil:
+			c.add(name, data)
+		case errors.Is(err, fs.ErrNotExist) || errors.Is(err, errTooLarge):
+			findings = append(findings, contract.DataFileInvalid(name, brokenNamed))
+		default:
+			failed = err
+		}
+	}
+	for i := range packs {
+		for j := range packs[i].Checks {
+			declared := &packs[i].Checks[j]
+			take(declared.Docs)
+			for k := range declared.Fixes {
+				take(declared.Fixes[k].Steps)
+			}
+		}
+	}
+	if failed != nil || len(findings) == 0 {
+		return failed
 	}
 	return &InvalidError{Findings: findings}
 }
