@@ -8,13 +8,11 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"github.com/omniviewdev/plugin-sdk/pkg/contract"
@@ -186,89 +184,4 @@ func uiSize(dist string) (Size, error) {
 		return nil
 	})
 	return size, err
-}
-
-// checkContract compares what the plugin uses of the app with the app build of the installed runtime. What the plugin
-// uses of the SDK is not in that package: it is named, and never passed.
-func (c *checker) checkContract() outcome {
-	if c.facts == nil {
-		return notRun("there is no archive")
-	}
-	version, index, found, err := c.appIndex()
-	switch {
-	case err != nil:
-		return couldNot("the contract index in " + runtimePackage + " cannot be read: " + reason(err))
-	case !found:
-		c.report(StageContract, contract.RuleNoHost, contract.SeverityInfo, "", 0,
-			"No app was compared: ui/node_modules holds no @omniviewdev/runtime with a contract index.")
-		return notRun("no app to compare with")
-	}
-	facts, err := contract.ParseFacts(c.facts)
-	if err != nil {
-		return notRun("the archive holds no facts that can be read")
-	}
-	notCompared := []string{}
-	facts.Uses = slices.DeleteFunc(facts.Uses, func(use contract.Use) bool {
-		if strings.HasPrefix(use.Surface, "host/") {
-			return false
-		}
-		notCompared = append(notCompared, use.Surface)
-		return true
-	})
-	if c.meta.MinIDEVersion != "" {
-		notCompared = append(notCompared, "min_ide_version "+c.meta.MinIDEVersion)
-	}
-	folder := os.DirFS(filepath.Join(c.dir, filepath.FromSlash(runtimePackage), "dist", "contract", "snapshots"))
-	report := contract.CheckWithFolder(facts, index, folder)
-	for _, f := range report.Findings {
-		message := f.Message
-		if f.Surface != "" {
-			message += " (" + strings.TrimSpace(f.Surface+" "+f.Item) + ")"
-		}
-		c.report(StageContract, f.Rule, f.Severity, "", 0, message)
-	}
-	if report.Verdict == contract.VerifyUnverified {
-		notCompared = append(notCompared, "items with no snapshot")
-	}
-	c.targets = append(c.targets, Target{
-		App: "@omniviewdev/runtime@" + version, From: "ui/node_modules", Fit: report.Fit, NotCompared: notCompared,
-	})
-	return ran
-}
-
-// appIndex is the index of the app build that the installed runtime was published with, if it has one.
-func (c *checker) appIndex() (string, contract.Index, bool, error) {
-	var none contract.Index
-	manifest, err := c.read(runtimePackage+"/package.json", maxText)
-	if errors.Is(err, fs.ErrNotExist) {
-		return "", none, false, nil
-	}
-	var installed struct {
-		Version string `json:"version"`
-	}
-	if err == nil {
-		err = json.Unmarshal(manifest, &installed)
-	}
-	if err != nil {
-		return "", none, false, err
-	}
-	data, err := c.read(runtimePackage+"/dist/contract/index.json", contract.MaxIndexBytes)
-	if errors.Is(err, fs.ErrNotExist) {
-		// Runtimes up to 0.36 carry none.
-		return "", none, false, nil
-	}
-	if err != nil {
-		return "", none, false, err
-	}
-	index, err := contract.ParseIndex(data)
-	if err == nil {
-		err = contract.ValidateIndexHeader(index)
-	}
-	if err == nil && index.Build.Owner != "host" {
-		err = fmt.Errorf("the owner is %q and not the app", index.Build.Owner)
-	}
-	if err != nil {
-		return "", none, false, err
-	}
-	return oneLine(installed.Version), index, true, nil
 }

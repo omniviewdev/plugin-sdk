@@ -23,6 +23,8 @@ const (
 	RuleDetailUnverifiable = "contract.detail-unverifiable"
 	RuleTruncated          = "contract.findings-truncated"
 	RuleNoHost             = "contract.no-host"
+	// RuleAppTooOld is an app that is older than the plugin's min_ide_version.
+	RuleAppTooOld = "app.too-old"
 )
 
 // Rule is one rule of the checker: an id, a name, a severity and the one sentence that the host, the CLI and the
@@ -63,6 +65,8 @@ var stageRules = []Rule{ //nolint:gochecknoglobals // The rows that are not of t
 		"{count} of {surface} cannot be checked: this index holds no detail and no snapshot stands in for it.", true},
 	{RuleTruncated, "findings-truncated", SeverityInfo, "{n} more findings were left out.", true},
 	{RuleNoHost, "no-host", SeverityInfo, "No host was given, so the surfaces were not checked.", true},
+	{RuleAppTooOld, "app-too-old", SeverityError,
+		"The app compares itself as {app} and plugin.yaml asks for {asked}, so it would refuse the plugin.", true},
 }
 
 // Rules are the rows of the K table, K001 to K012, in order. The caller must not change the result.

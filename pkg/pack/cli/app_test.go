@@ -1,0 +1,129 @@
+//go:build unix
+
+package cli_test
+
+import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+)
+
+// runtimeBuild puts a stand-in for npm in front, which gives the runtime package of that version for whatever is asked
+// of it, and nothing for a name that starts with "no-". withSDK is a package that names its SDK.
+func runtimeBuild(t *testing.T, version, comparesAs string, withSDK bool) {
+	t.Helper()
+	sdk, err := os.ReadFile(filepath.Join("..", "..", "contract", "index.json"))
+	require.NoError(t, err)
+	// A package from before it named its SDK calls its build dev.
+	built := version
+	if !withSDK {
+		built = "dev"
+	}
+	members := map[string]string{
+		"package/package.json": `{"name":"@omniviewdev/runtime","version":"` + version + `"}`,
+		"package/dist/contract/index.json": `{"format":"omniview.contract-index/v1",` +
+			`"build":{"owner":"host","version":"` + built + `"},"surfaces":[]}`,
+	}
+	if withSDK {
+		members["package/dist/contract/app.json"] = `{"comparesAs":"` + comparesAs + `"}`
+		members["package/dist/contract/sdk/pkg/contract/index.json"] = string(sdk)
+	}
+	var out bytes.Buffer
+	zipped := gzip.NewWriter(&out)
+	entries := tar.NewWriter(zipped)
+	for name, body := range members {
+		require.NoError(t, entries.WriteHeader(&tar.Header{
+			Name: name, Mode: 0o644, Typeflag: tar.TypeReg, Size: int64(len(body)),
+		}))
+		_, err = entries.Write([]byte(body))
+		require.NoError(t, err)
+	}
+	require.NoError(t, entries.Close())
+	require.NoError(t, zipped.Close())
+
+	bin := t.TempDir()
+	held := filepath.Join(bin, "package.tgz")
+	require.NoError(t, os.WriteFile(held, out.Bytes(), 0o600))
+	script := "#!/bin/sh\ncase \"$2\" in *@no-*) echo 'npm error code E404' >&2; exit 1;; esac\n" +
+		"cp '" + held + "' ./runtime.tgz\n"
+	require.NoError(t, os.WriteFile(filepath.Join(bin, "npm"), []byte(script), 0o700))
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	// The user's cache folder is one of the test's.
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, "cache"))
+}
+
+// packedAsking is an archive of the data-only plugin that asks for the release minimum.
+func packedAsking(t *testing.T, minimum string) string {
+	t.Helper()
+	dir := t.TempDir()
+	require.NoError(t, os.CopyFS(dir, os.DirFS(filepath.Join("..", "testdata", "data-only"))))
+	manifest, err := os.ReadFile(filepath.Join(dir, "plugin.yaml"))
+	require.NoError(t, err)
+	manifest = append(manifest, "\nmin_ide_version: "+minimum+"\n"...)
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "plugin.yaml"), manifest, 0o600))
+	status, out, diagnostics := run(t, "pack", "--dir", dir, "--out", filepath.Join(dir, "dist"))
+	require.Zero(t, status, diagnostics)
+	require.NotEmpty(t, out)
+	return filepath.Join(dir, "dist", "data-only.tar.gz")
+}
+
+// An archive that passes without an app is refused for the app that compares itself as older than it asks for.
+func TestVerifyWithAnAppRefusesAPluginThatAsksForANewerOne(t *testing.T) {
+	archive := packedAsking(t, "0.37.0")
+	status, out, diagnostics := run(t, "verify", archive)
+	require.Zero(t, status, diagnostics)
+	require.NotContains(t, out, "app.too-old")
+
+	runtimeBuild(t, "0.0.0-nightly.1", "0.35.2", true)
+	status, out, diagnostics = run(t, "verify", archive, "--app", "nightly")
+	require.Equal(t, 1, status, diagnostics)
+	require.Contains(t, out, "needs a newer Omniview")
+	require.Contains(t, out, "app.too-old error plugin.yaml")
+	require.Contains(t, out, "against host 0.0.0-nightly.1\nverdict: fail\n")
+
+	runtimeBuild(t, "0.37.0", "0.37.0", true)
+	status, out, diagnostics = run(t, "verify", archive, "--app", "0.37.0")
+	require.Zero(t, status, diagnostics)
+	require.Contains(t, out, "verdict: pass\n")
+}
+
+func TestVerifyWithAnAppThatNamesNoSDKIsNotAPass(t *testing.T) {
+	archive := packedAsking(t, "0.37.0")
+	runtimeBuild(t, "0.0.0-nightly.1", "", false)
+	status, out, diagnostics := run(t, "verify", archive, "--app", "nightly")
+	require.Zero(t, status, diagnostics)
+	require.Contains(t, out, "not compared: sdk/")
+	require.Contains(t, out, "min_ide_version 0.37.0")
+	require.Contains(t, out, "against host 0.0.0-nightly.1\nverdict: unverified\n")
+}
+
+func TestAnAppThatIsNotKnownIsNeverAPass(t *testing.T) {
+	archive := packedAsking(t, "0.37.0")
+	runtimeBuild(t, "1.0.0", "1.0.0", true)
+	status, out, diagnostics := run(t, "verify", archive, "--app", "no-such-tag")
+	require.Equal(t, 5, status)
+	require.Empty(t, out)
+	require.Contains(t, diagnostics, "@omniviewdev/runtime@no-such-tag: npm could not get it (E404)")
+}
+
+func TestAnAppIsRefusedWhereItCannotBeUsed(t *testing.T) {
+	for _, args := range [][]string{
+		{"verify", "x.tar.gz", "--app", "file:../x"},
+		{"verify", "x.tar.gz", "--app", ""},
+		{"verify", "x.tar.gz", "--app", "nightly", "--host", "a", "--host-sdk", "b"},
+		{"check", "--app", "a b"},
+		{"check", "--quick", "--app", "nightly"},
+	} {
+		status, out, diagnostics := run(t, args...)
+		require.Equal(t, 2, status, "%v: %s", args, diagnostics)
+		require.Empty(t, out, "%v", args)
+		require.Contains(t, diagnostics, "--app", "%v", args)
+	}
+}

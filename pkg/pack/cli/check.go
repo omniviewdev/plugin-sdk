@@ -22,15 +22,25 @@ func checkCommand() *cobra.Command {
 		Short: "Say all that is wrong with a plugin, with file and line",
 		Long: "Check the plugin in a folder, the current one by default: its manifest and data files, its versions, the " +
 			"build, vet and tests of its Go code, the typecheck, tests and build of its UI, its archive, the app build " +
-			"of its installed runtime, and what publishing needs. Every stage that can run does. A check writes only " +
+			"of min_ide_version or of its installed runtime, and what publishing needs. " +
+			"Every stage that can run does. A check writes only " +
 			"what pnpm install and pnpm run build write.\n\n" +
-			"What could not be compared with an app is named, and the verdict is then unverified.\n\n" +
+			"What could not be compared with an app is named, and the verdict is then unverified. With --app, an app " +
+			"that nothing is known of is a stage that could not run.\n\n" +
 			"Exit status: 0 no error, 1 errors, 2 command usage, 5 a stage could not run.\n\nJSON follows " +
 			"https://omniview.dev/schema/contract/check-report/v1.json.",
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if format != formatText && format != formatJSON {
 				return cliexit.Usage("--format is text or json")
+			}
+			for _, app := range opts.Apps {
+				if err := plugincheck.CheckAppSpec(app); err != nil {
+					return cliexit.Usage("--app: " + err.Error())
+				}
+			}
+			if opts.Quick && len(opts.Apps) > 0 {
+				return cliexit.Usage("--app compares with what is built: leave out --quick")
 			}
 			opts.Dir = "."
 			if len(args) == 1 {
@@ -67,6 +77,8 @@ func checkCommand() *cobra.Command {
 	flags.BoolVar(&opts.Publish, "publish", false, "make errors of what would keep the plugin from being published")
 	flags.StringArrayVar(&opts.Owners, "owner", nil,
 		"the folder or plugin.yaml of a plugin that this one requires: warn of what it does not export (repeatable)")
+	flags.StringArrayVar(&opts.Apps, "app", nil, "an app to compare with: a version of @omniviewdev/runtime, such as "+
+		"0.37.0, or a tag, such as nightly (repeatable; needs npm)")
 	flags.BoolVar(&verbose, "verbose", false, "write what the programs say to standard error")
 	flags.StringVar(&format, "format", formatText, "text or json")
 	return command
