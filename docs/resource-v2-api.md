@@ -1279,7 +1279,8 @@ not know.
 
 - Only a string, number, integer or boolean parameter has a path: not one within an object or a list, and
   none of an action that accepts nothing. It has no `Default`, which would be written over what stands when
-  the person leaves the field alone.
+  the person leaves the field alone, and it is not in `Required`: a required parameter is sent even when
+  nobody touched it, which writes back what stood when the form opened.
 - A host shows a value only where it can read one: with several objects chosen, only where all of them
   agree. Where it cannot read, or a value is withheld, it says that it does not know. It never guesses.
 - A value of another type is shown as text where the parameter's type can hold it so: the number `1000` in

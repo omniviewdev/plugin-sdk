@@ -44,6 +44,9 @@ func TestAPathThatNoHostCanReadIsRefused(t *testing.T) {
 		"with a default": planned(&sdkaction.Schema{Properties: map[string]sdkaction.SchemaProperty{
 			"cpu": {Type: sdkaction.SchemaString, Path: "/spec", Default: json.RawMessage(`"1"`)},
 		}}),
+		"required": planned(&sdkaction.Schema{
+			Required: []string{"cpu"}, Properties: field(sdkaction.SchemaString, "/spec").Properties,
+		}),
 		"within a parameter": planned(&sdkaction.Schema{Properties: map[string]sdkaction.SchemaProperty{"limits": {
 			Type: sdkaction.SchemaObject, Properties: field(sdkaction.SchemaString, "/spec").Properties,
 		}}}),

@@ -1,6 +1,9 @@
 package action
 
-import "errors"
+import (
+	"errors"
+	"slices"
+)
 
 // MaxFormPathBytes bounds a property's Path.
 const MaxFormPathBytes = 256
@@ -49,9 +52,14 @@ func validateFormPaths(d *Descriptor) error {
 	if d.ParamsSchema == nil {
 		return nil
 	}
-	for _, p := range d.ParamsSchema.Properties {
+	for name, p := range d.ParamsSchema.Properties {
 		if p.Path != "" && d.Accepts == nil {
 			return elsewhere
+		}
+		// A required parameter is sent also when nobody touched it, with what stood when the form opened: the run would
+		// write that back over what stands by then.
+		if p.Path != "" && slices.Contains(d.ParamsSchema.Required, name) {
+			return errors.New("a required parameter names no path")
 		}
 		p.Path = ""
 		if p.HasFormPaths() {
