@@ -17,8 +17,9 @@ type Read struct {
 	// Reason is why the binding cannot be read whatever the subject, which is the reason that an evaluation gives for
 	// it, and empty when it can be asked for.
 	Reason check.Reason
-	// LinkOnly says that explains names the binding and no expression does. It is no part of a verdict: an
-	// evaluation does not ask for it, and a host reads it only to link findings.
+	// LinkOnly says that explains names the binding, and that no expression reads it, no fix runs on it and no
+	// other binding is of it. It is no part of a verdict: an evaluation does not ask for it, and a host reads it
+	// only to link findings.
 	LinkOnly bool
 }
 

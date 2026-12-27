@@ -51,7 +51,7 @@ func compileCheck(label string, data *check.Check) (*Check, problems, problems) 
 		anchors:      nil,
 		bindings:     nil,
 		factReads:    readList{reads: nil, seen: nil},
-		explainReads: nil,
+		explainReads: readList{reads: nil, seen: nil},
 
 		keyOfSubject: false,
 		programs:     programCache{mu: sync.Mutex{}, entries: nil},
@@ -571,7 +571,7 @@ func (c *Check) compileReasons(p *Program, env *cel.Env, kinds kindCheck) {
 		return
 	}
 	if kinds.facts != nil {
-		for _, read := range c.explainReads {
+		for _, read := range c.explainReads.reads {
 			if _, ok := kinds.facts.fields[read.name]; !ok {
 				c.failf(kinds.advice, read.field, "%s", undeclared(read.name))
 			}

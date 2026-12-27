@@ -139,7 +139,8 @@ func TestAReasonReadsNoMoreThanAMessage(t *testing.T) {
 // declare is said.
 func TestTheFactsOfAReasonAreFactsOfTheCheck(t *testing.T) {
 	data := cause("true")
-	data.Explains[0].Reason = "{self.facts.zone}"
+	// Two paths that read one fact are advised of once.
+	data.Explains[0].Reason = "{self.facts.zone.a} and {self.facts.zone.b}"
 	compiled, _ := explaining(t, data).Check(data.ID)
 	if facts := compiled.Facts(); !slices.Equal(facts, []eval.Fact{{Name: "zone", Required: false}}) {
 		t.Fatalf("%+v", facts)

@@ -54,7 +54,7 @@ type Check struct {
 	// the declarations of a type.
 	factReads readList
 	// explainReads are the facts that each sentence of explains reads, which no verdict needs.
-	explainReads []fieldFact
+	explainReads readList
 	// keyOfSubject says that the key of an element of each is read from data of the subject.
 	keyOfSubject bool
 	anchors      []Anchor

@@ -75,7 +75,7 @@ type declaredBinding struct {
 	longest time.Duration
 	// named says that an expression that judges a subject names the binding, and hidden that no expression can.
 	named, hidden bool
-	// linkOnly says that explains names the binding and no expression does, those of the fixes included.
+	// linkOnly says that explains names the binding and nothing else uses it: see Read.LinkOnly.
 	linkOnly bool
 }
 

@@ -95,6 +95,7 @@ func (c *Check) readSet(errs *problems) {
 	c.factReads.seen = nil
 	c.admitNames(names)
 	c.readExplains(parser, explained)
+	c.explainReads.seen = nil
 	c.markLinkOnly(c.readFixes(parser, explained))
 	for _, name := range slices.Sorted(maps.Keys(explained)) {
 		c.facts = append(c.facts, Fact{Name: name, Required: plain[name] && !optional[name]})
@@ -159,8 +160,8 @@ func (c *Check) readExplains(parser *cel.Env, facts map[string]bool) {
 			found, _ := analyze(ast)
 			for _, fact := range found.reads {
 				facts[fact.name] = true
-				c.explainReads = append(c.explainReads, fieldFact{field: reasonField(i), name: fact.name})
 			}
+			c.explainReads.add(reasonField(i), found.reads)
 		}
 	}
 }
