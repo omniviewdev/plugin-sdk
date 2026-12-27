@@ -2,6 +2,7 @@
 package cli
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"io"
@@ -18,6 +19,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/omniviewdev/plugin-sdk/internal/cliexit"
+	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	"github.com/omniviewdev/plugin-sdk/pkg/view"
 )
 
@@ -62,6 +64,8 @@ func checkCommand() *cobra.Command {
 			"with --values the whole value. A value that may be secret is (hidden) either way. A path that the " +
 			"sample has nothing at is no error. A sample whose apiVersion and kind are those of another type, or that " +
 			"has nothing at any path, is one.\n\n" +
+			"Omniview draws a view only of a plugin's own types yet: a provider that names another plugin is warned of, " +
+			"by the plugin.yaml in the folder of the views or the one above.\n\n" +
 			"The check is offline: it cannot tell whether a type exists, and warns of it unless the apiVersion and kind " +
 			"of a sample confirm it. A warning fails nothing.\n\n" +
 			"Exit status: 0 no error, 1 errors, 2 command usage, 5 a file cannot be read.",
@@ -161,6 +165,10 @@ func (r *report) unchecked(file, resourceType string) {
 		issue.Message = "Not checked: the type, which is not written as namespace:name or a plain word."
 		issue.Hint = "Write it as the plugin's catalog does."
 	}
+	r.warn(issue)
+}
+
+func (r *report) warn(issue view.Issue) {
 	r.Findings = append(r.Findings, finding{Severity: "warning", Issue: issue})
 	r.Warnings++
 }
@@ -187,10 +195,17 @@ func check(paths []string, object string, wholeValues bool) (report, error) {
 		}
 		sample.WholeValues = wholeValues
 	}
-	results, issues := view.Check("", files)
+	owners := owners(files)
+	results, issues := view.Check(oneOf(owners), files)
 	out := report{Findings: []finding{}, Views: len(files)}
 	for _, issue := range issues {
 		out.add(issue)
+	}
+	for i := range results {
+		if issue, foreign := view.Foreign(owners[i], results[i].View); foreign {
+			issue.File = files[i].Name
+			out.warn(issue)
+		}
 	}
 	confirmed := make([]bool, len(results))
 	if object != "" {
@@ -202,6 +217,44 @@ func check(paths []string, object string, wholeValues bool) (report, error) {
 		}
 	}
 	return out, nil
+}
+
+// maxManifest is the most bytes that are read of a plugin.yaml.
+const maxManifest = 256 << 10
+
+// owners is, for each file, the id of the plugin that the plugin.yaml in its folder or in the one above says, or empty
+// where there is none that loads.
+func owners(files []view.File) []string {
+	found := map[string]string{}
+	of := func(folder string) string {
+		if id, seen := found[folder]; seen {
+			return id
+		}
+		var id string
+		for _, at := range []string{folder, filepath.Join(folder, "..")} {
+			data, err := readRegular(filepath.Join(at, "plugin.yaml"), maxManifest)
+			var manifest config.PluginMeta
+			if err == nil && manifest.Load(bytes.NewReader(data)) == nil {
+				id = manifest.ID
+				break
+			}
+		}
+		found[folder] = id
+		return id
+	}
+	out := make([]string, len(files))
+	for i, file := range files {
+		out[i] = of(filepath.Dir(filepath.FromSlash(file.Name)))
+	}
+	return out
+}
+
+// oneOf is the id that all of ids are, or empty.
+func oneOf(ids []string) string {
+	if len(slices.Compact(slices.Clone(ids))) == 1 {
+		return ids[0]
+	}
+	return ""
 }
 
 // compare reads each view against the sample, and says of which views the sample confirms the type. A view whose type

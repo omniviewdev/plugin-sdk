@@ -438,3 +438,43 @@ func TestParseTime(t *testing.T) {
 		assert.False(t, ok, "%q", text)
 	}
 }
+
+// What is wrong is said in a sentence of this package, with no word of the file.
+func TestDecodeSaysWhatIsWrongInTheYAML(t *testing.T) {
+	const mark = "s3cr3t"
+	for text, fault := range map[string]string{
+		"a: 1\nb: " + mark + ": d\n":        `a ":" stands where no value can start`,
+		"a:\n\tb: " + mark + "\n":           "a tab indents a line",
+		"a: @" + mark + "\n":                "a value starts with a character such as @",
+		"a: \"" + mark + "\n":               "a quoted text is not closed",
+		"a: '" + mark + "\n---\n":           "a quoted text is not closed before a --- line",
+		"a: [" + mark + "\n":                "a [ ] list is not closed",
+		"a: {b: " + mark + "\n":             "a { } mapping is not closed",
+		"a: 1\n" + mark + "\nc: 2\n":        `a key has no ":" after it`,
+		"a:\n  - b\n  " + mark + ": 1\n":    "a line of a list does not start with -",
+		"a: [\n":                            "a value is missing",
+		"a: \"\\q" + mark + "\"\n":          "starts no escape",
+		"a: " + mark + "\x00\n":             "the file holds a control character",
+		"a: " + mark + "\n- b\n":            "",
+		"%YAML 1.1\n%YAML 1.1\n---\na: 1\n": "",
+	} {
+		_, issues := view.Decode([]byte(text))
+		require.Len(t, issues, 1, "%q", text)
+		assert.NotContains(t, issues[0].String(), mark, "%q", text)
+		assert.Contains(t, issues[0].Message, "The file is not valid YAML", "%q", text)
+		assert.Contains(t, issues[0].Message, fault, "%q", text)
+	}
+}
+
+func TestForeign(t *testing.T) {
+	_, foreign := view.Foreign("acme", view.View{})
+	assert.False(t, foreign, "a type of the plugin's own")
+	_, foreign = view.Foreign("acme", view.View{Provider: "acme"})
+	assert.False(t, foreign, "the plugin named as provider")
+	other, foreign := view.Foreign("acme", view.View{Provider: "other"})
+	require.True(t, foreign)
+	assert.Equal(t, "/provider", other.Path)
+	unknown, foreign := view.Foreign("", view.View{Provider: "other"})
+	require.True(t, foreign, "nothing says that it is the plugin's own")
+	assert.NotEqual(t, other.Message, unknown.Message)
+}
