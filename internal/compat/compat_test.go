@@ -54,7 +54,7 @@ func TestTheLastReleaseIsHeldAgainst(t *testing.T) {
 	_, newest := os.Stat("released/" + released[0][1] + ".mod")
 	_, before := os.Stat("released/" + released[1][1] + ".mod")
 	require.True(t, newest == nil || before == nil,
-		"add released/%s.mod: docs/compatibility.md says how", released[1][1])
+		"released/%s.mod is not there: hack/release.sh <next version> --write adds it", released[1][1])
 }
 
 func TestReleasesAndThisSDKReadEachOther(t *testing.T) {
