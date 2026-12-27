@@ -74,7 +74,7 @@ func TestAPairThatNoGrantHoldsIsMissing(t *testing.T) {
 func TestGrantsThatOverlapAddUp(t *testing.T) {
 	owner := lender(t)
 	owner.Exports.Connections.Grants = append(owner.Exports.Connections.Grants,
-		grantOf([]string{"update"}, "k8s:/overlays"), grantOf([]string{"get"}, "k8s:apps/deployments"))
+		grantOf([]string{"get", "update"}, "k8s:/overlays"), grantOf([]string{"get"}, "k8s:apps/deployments"))
 
 	grant, err := config.GrantConnections(asking(true,
 		grantOf([]string{"get", "update"}, "k8s:/overlays"), grantOf([]string{"get"}, "k8s:apps/*")), owner)
@@ -103,6 +103,13 @@ func TestExportGrantsAreValidated(t *testing.T) {
 			Operations: []string{"get"}, Grants: []config.RequirementGrant{grantOf([]string{"get"}, "a")},
 		},
 		"update of every type alone": {Grants: []config.RequirementGrant{grantOf([]string{"update"}, "*")}},
+		"a grant that changes what it does not read": {Grants: []config.RequirementGrant{
+			grantOf([]string{"get"}, "a"), grantOf([]string{"update"}, "b"),
+		}},
+		"a first block beside grants that reads nothing": {
+			Operations: []string{"update"}, ResourceTypes: []string{"b"},
+			Grants: []config.RequirementGrant{grantOf([]string{"get"}, "a")},
+		},
 		"too many types": {Grants: []config.RequirementGrant{
 			grantOf([]string{"get"}, manyTypes(0, 1000)...), grantOf([]string{"get"}, "one/more"),
 		}},
@@ -129,4 +136,11 @@ func TestAnUpdateOfEveryTypeIsNoPairOfAnExport(t *testing.T) {
 		{Operation: "get", ResourceType: "*"}, {Operation: "get", ResourceType: "a"},
 		{Operation: "update", ResourceType: "a"},
 	}, export.Pairs())
+}
+
+// Without grants a manifest means what it did: an export of update alone is taken.
+func TestAnExportOfOneBlockMayStillLendUpdateAlone(t *testing.T) {
+	export := config.ConnectionExport{Operations: []string{"update"}, ResourceTypes: []string{"a"}}
+
+	require.NoError(t, config.PluginMeta{ID: "owner", Exports: &config.ExportsSpec{Connections: &export}}.Validate())
 }

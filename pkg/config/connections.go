@@ -205,6 +205,10 @@ func (e ConnectionExport) validate() error {
 		if err := validateConnectionLists(grant.Operations, grant.ResourceTypes, true); err != nil {
 			return err
 		}
+		// A type that is changed is read first. An export of one block keeps what it could always say.
+		if e.Grants != nil && !slices.ContainsFunc(grant.Operations, func(op string) bool { return op != operationUpdate }) {
+			return errors.New("an export with grants lends a read (catalog, get or enumerate) in every grant that lends update")
+		}
 	}
 	return nil
 }
