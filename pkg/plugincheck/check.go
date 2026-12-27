@@ -72,8 +72,7 @@ type checker struct {
 	targets []Target
 	sizes   []Size
 
-	// builtAt is when the build that made the UI started, and sources the sources of the UI once they were read.
-	builtAt time.Time
+	// sources are the sources of the UI once they were read.
 	sources map[string]string
 	// exported are the types that the owners of the options export.
 	exported []exporter

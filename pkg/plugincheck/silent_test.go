@@ -98,11 +98,23 @@ func authored(t *testing.T, source string, offers ...offered) map[string]string 
 	return plugin
 }
 
-// builds is a pnpm whose build writes what a UI build writes.
+// builds is a pnpm whose build writes what a UI build writes: the offers, copied with their own time, and the facts
+// that list each file with its digest.
 func builds(t *testing.T) {
 	t.Helper()
-	fake(t, "pnpm", `if [ "$*" = "run build" ]; then mkdir -p dist/assets && echo '{}' > dist/ui-facts.json
-	[ -f offers.json ] && cp offers.json dist/assets/extensions.v2.json
+	listing(t, `$({ sha256sum offers.json 2>/dev/null || shasum -a 256 offers.json; } | cut -d" " -f1)`)
+}
+
+// listing is builds with what the facts say the digest of the offers is.
+func listing(t *testing.T, digest string) {
+	t.Helper()
+	fake(t, "pnpm", `if [ "$*" = "run build" ]; then mkdir -p dist/assets
+	files=
+	if [ -f offers.json ]; then cp -p offers.json dist/assets/extensions.v2.json
+		files="{\"path\":\"assets/extensions.v2.json\",\"sha256\":\"`+digest+`\"}"
+	fi
+	rest="\"built\":{},\"files\":[$files],\"uses\":[]"
+	echo "{\"format\":\"omniview.ui-facts/v1\",\"pluginId\":\"notes\",$rest}" > dist/ui-facts.json
 fi
 exit 0`)
 }
@@ -349,7 +361,7 @@ func TestActionsThatCannotBeKnownJudgeNothing(t *testing.T) {
 		"text that is no parameter": {"notes", drain(`["uid"]`, `["name"]`), unusable},
 		"a list it could not write": {
 			"notes", `"actionsUnlisted":true`,
-			"actions (the backend cannot list them: a name is not printable or too long, or there are too many)",
+			"actions (the backend did not provide a list)",
 		},
 	}
 	fills := obj{"kind": "action", "id": "drain", "fill": obj{"name": "id"}}
@@ -532,6 +544,44 @@ func TestOffersOfAnEarlierBuildAreNotRead(t *testing.T) {
 	builds(t)
 	report := check(t, plugincheck.Options{Dir: dir})
 	require.Empty(t, silent(report), report.Findings)
+}
+
+// What the facts of this build list is of this build, however old the file itself says it is.
+func TestOffersThatTheFactsListAreReadWhateverTheirTime(t *testing.T) {
+	plugin := authored(t, "export {}\n", tab("about", "Karpenter", types("k8s:/node")))
+	builds(t)
+	dir := write(t, plugin)
+	old := time.Now().Add(-time.Hour)
+	require.NoError(t, os.Chtimes(filepath.Join(dir, "ui/offers.json"), old, old))
+	report := check(t, plugincheck.Options{Dir: dir})
+	require.Len(t, silent(report), 1, report.Findings)
+	require.Empty(t, report.NotCompared)
+}
+
+// Offers that are listed and are not the file listed are not compared, which is said.
+func TestOffersThatAreNotTheListedFileAreNotCompared(t *testing.T) {
+	plugin := authored(t, "export {}\n", tab("about", "Karpenter", types("k8s:/node")))
+	listing(t, strings.Repeat("0", 64))
+	report := check(t, plugincheck.Options{Dir: write(t, plugin)})
+	require.Empty(t, silent(report), report.Findings)
+	require.Equal(t, []string{"offers (ui/dist/assets/extensions.v2.json is not the file that the build listed)"},
+		report.NotCompared)
+	require.NotEqual(t, contract.VerifyPass, report.Verdict)
+}
+
+// A long key without a domain is compared with what the Go code looks up.
+func TestAShortKeyIsNotAndALongOneIsComparedWithWhatTheBackendReads(t *testing.T) {
+	plugin := authored(t, "const made = { label: 'regoin' };\n",
+		tab("made", "Made", types(nodes), obj{"label": "regoin"}), tab("zone", "Zone", types(nodes), obj{"label": "zome"}))
+	plugin = goFiles(plugin, `package main
+
+var labels map[string]string
+
+func main() { _, _ = labels["region"], labels["zone"] }
+`)
+	report := looked(t, plugin)
+	require.Equal(t, []string{`ui/src/extension.ts:1: warning types.near: The label "regoin" is one letter away from ` +
+		`"region" in pkg/main.go:5.`}, silent(report), report.Findings)
 }
 
 func TestTwoOffersWithOneNameOnOnePage(t *testing.T) {

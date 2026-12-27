@@ -121,7 +121,7 @@ func (n *names) pairs(said func(a, b *named)) {
 	// Two names that differ by one letter give the same string when a letter is taken from one, or from each.
 	shorter := map[nameKey][]*named{}
 	for _, one := range n.list {
-		if one.kind == kindLabel && len(one.value) < minLabel && !strings.Contains(one.value, "/") {
+		if one.kind == kindLabel && !comparedLabel(one.value) {
 			continue
 		}
 		scope := one.scope
@@ -145,6 +145,9 @@ func (n *names) pairs(said func(a, b *named)) {
 		}
 	}
 }
+
+// comparedLabel is whether a label key is long enough, or has its domain, to be told from another word.
+func comparedLabel(key string) bool { return len(key) >= minLabel || strings.Contains(key, "/") }
 
 // oneLetterApart is whether b is a with one letter more, one less, one other or two neighbours swapped.
 func oneLetterApart(a, b string) bool {
@@ -230,11 +233,11 @@ var qualifiedLabel = regexp.MustCompile(
 func (c *checker) checkLabelsOfBackend(labels []*named, held map[string]origin, said map[*named]bool) {
 	keys := slices.Sorted(maps.Keys(held))
 	for _, one := range labels {
-		if _, exact := held[one.value]; exact || said[one] || !qualifiedLabel.MatchString(one.value) {
+		if _, exact := held[one.value]; exact || said[one] || !comparedLabel(one.value) {
 			continue
 		}
 		for _, key := range keys {
-			if oneLetterApart(one.value, key) {
+			if comparedLabel(key) && oneLetterApart(one.value, key) {
 				at, found := c.where(one)
 				c.near(one, at, found, strconv.Quote(key)+" in "+held[key].said())
 				break

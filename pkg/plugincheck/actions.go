@@ -3,9 +3,12 @@ package plugincheck
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
 	"maps"
-	"os"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -22,9 +25,11 @@ import (
 // never parsed.
 
 const (
-	// offersFile is what the build writes of the offers, and maxOffers how much of it is read.
-	offersFile = "ui/dist/assets/extensions.v2.json"
-	maxOffers  = 1 << 20
+	// offersAsset is what the build writes of the offers, as its facts list it, and maxOffers how much of it is read.
+	offersAsset = "assets/extensions.v2.json"
+	offersFile  = "ui/dist/" + offersAsset
+	factsFile   = "ui/dist/ui-facts.json"
+	maxOffers   = 1 << 20
 
 	// actionsSDK is the first SDK whose binaries list their actions.
 	actionsSDK = "v0.82.0"
@@ -109,7 +114,8 @@ func (c *checker) checkWritten(ctx context.Context) {
 	c.checkNames(&written)
 }
 
-// builtOffers is what this run's build wrote of the offers. What an earlier build left is not read.
+// builtOffers is what this run's build wrote of the offers: the file that the facts of the build list, as they list it,
+// whatever its time is. One that an earlier build left and this one does not list is not read.
 func (c *checker) builtOffers() (offers, bool) {
 	var built offers
 	if !c.meta.HasUICapabilities() {
@@ -123,16 +129,43 @@ func (c *checker) builtOffers() (offers, bool) {
 		c.unlooked("offers (" + why + ")")
 		return built, false
 	}
-	info, err := os.Stat(filepath.Join(c.dir, filepath.FromSlash(offersFile)))
-	if err != nil || info.ModTime().Before(c.builtAt) {
+	data, unread := c.read(offersFile, maxOffers)
+	listed, err := c.listed(offersAsset)
+	var why string
+	switch {
+	case err != nil && !errors.Is(unread, fs.ErrNotExist):
+		why = factsFile + " cannot be read"
+	case listed == "":
 		return built, false
+	case unread != nil:
+		why = offersFile + " cannot be read"
+	case fmt.Sprintf("%x", sha256.Sum256(data)) != listed:
+		why = offersFile + " is not the file that the build listed"
+	case json.Unmarshal(data, &built) != nil:
+		why = offersFile + " cannot be read"
+	default:
+		return built, true
 	}
-	data, err := c.read(offersFile, maxOffers)
-	if err != nil || json.Unmarshal(data, &built) != nil {
-		c.unlooked("offers (" + offersFile + " cannot be read)")
-		return built, false
+	c.unlooked("offers (" + why + ")")
+	return offers{}, false
+}
+
+// listed is the digest that the facts of the build list for a file, "" when they do not list it.
+func (c *checker) listed(asset string) (string, error) {
+	data, err := c.read(factsFile, contract.MaxUIFactsBytes)
+	if err != nil {
+		return "", err
 	}
-	return built, true
+	facts, err := contract.ParseUIFacts(data)
+	if err != nil {
+		return "", err
+	}
+	for _, file := range facts.Files {
+		if file.Path == asset {
+			return file.SHA256, nil
+		}
+	}
+	return "", nil
 }
 
 func (c *checker) unlooked(what string) {
@@ -332,7 +365,7 @@ func (c *checker) actions(ctx context.Context) ([]contract.DescribedAction, bool
 	case err != nil || described.ID != c.meta.ID:
 		c.unlooked("actions (the backend's description of itself cannot be used)")
 	case described.ActionsUnlisted:
-		c.unlooked("actions (the backend cannot list them: a name is not printable or too long, or there are too many)")
+		c.unlooked("actions (the backend did not provide a list)")
 	case described.Actions == nil:
 		c.unlooked("actions (the plugin's SDK does not list them; " + actionsSDK + " or newer does)")
 	default:
