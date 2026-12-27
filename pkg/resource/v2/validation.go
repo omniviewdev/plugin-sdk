@@ -1481,6 +1481,15 @@ func ValidateActionRequest(v ActionRequest) error {
 			return err
 		}
 	}
+	if len(v.Chosen) > MaxChosen || len(v.Chosen) != 0 && scope != sdkaction.ScopeConnection {
+		return invalid("chosen objects are at most 64, of a connection action")
+	}
+	chosen := objectsOnce{}
+	for _, reference := range v.Chosen {
+		if err := chosen.add(reference); err != nil {
+			return err
+		}
+	}
 	if err := text(v.Action, true); err != nil {
 		return err
 	}

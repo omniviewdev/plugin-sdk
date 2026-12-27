@@ -16,6 +16,8 @@ import (
 // context it was given.
 type ConnectionBinder interface {
 	Context(ctx context.Context, owner string, route resourcev2.AccessRoute, token []byte) (context.Context, error)
+	// PlanContext is Context for a plan: the connection it carries reads and refuses every write.
+	PlanContext(ctx context.Context, owner string, route resourcev2.AccessRoute, token []byte) (context.Context, error)
 }
 
 // BindConnections installs the process-wide binding that delegated actions run under.
@@ -67,7 +69,7 @@ func checkDispatchPin(in resourcev2.ActionRequest) error {
 // bound client serves that one owner and that one route, and ends with the call.
 // The operation context ends the binding. The caller retires the replay guard on return.
 func (s *server) bindDelegation(
-	ctx context.Context, in resourcev2.ActionRequest, descriptor *sdkaction.Descriptor,
+	ctx context.Context, in resourcev2.ActionRequest, descriptor *sdkaction.Descriptor, plan bool,
 ) (context.Context, func(), error) {
 	if err := resourcev2.CheckActionDelegation(in, descriptor); err != nil {
 		return nil, nil, err
@@ -82,7 +84,11 @@ func (s *server) bindDelegation(
 	if err != nil {
 		return nil, nil, err
 	}
-	bound, err := s.connections.Context(ctx, descriptor.ConnectionOwner, in.Route, in.DelegationToken)
+	bind := s.connections.Context
+	if plan {
+		bind = s.connections.PlanContext
+	}
+	bound, err := bind(ctx, descriptor.ConnectionOwner, in.Route, in.DelegationToken)
 	if err != nil {
 		retire()
 		return nil, nil, resourcev2.DelegationNotActive()

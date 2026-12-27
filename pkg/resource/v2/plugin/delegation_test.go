@@ -32,6 +32,7 @@ const (
 )
 
 type delegationBind struct {
+	plan     bool
 	owner    string
 	route    resourcev2.AccessRoute
 	token    []byte
@@ -42,10 +43,26 @@ type delegationBind struct {
 type boundKey struct{}
 
 // delegationBinder stands in for the process-wide hostconnections binding.
+type planKey struct{}
+
 type delegationBinder struct {
 	mu    sync.Mutex
 	binds []delegationBind
 	err   error
+}
+
+// PlanContext binds as Context does, and marks what the provider is given.
+func (b *delegationBinder) PlanContext(
+	ctx context.Context, owner string, route resourcev2.AccessRoute, token []byte,
+) (context.Context, error) {
+	bound, err := b.Context(ctx, owner, route, token)
+	if err != nil {
+		return nil, err
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.binds[len(b.binds)-1].plan = true
+	return context.WithValue(bound, planKey{}, true), nil
 }
 
 func (b *delegationBinder) Context(

@@ -617,6 +617,10 @@ type ActionRequest struct {
 	// nothing and answers CONFLICT when the object is no longer at it. A host sets it only
 	// for a plugin that states FeatureActionRevision. Nil pins nothing.
 	ExpectedRevision *string `budget:"free-when-absent" json:"expectedRevision,omitempty"`
+	// Chosen are the objects a person chose for an action that accepts them, each with its incarnation, on the
+	// connection Route names: 1 to MaxChosen of them, and exactly one where the action takes one. A planner is given
+	// them; no other call carries them.
+	Chosen []ResourceReference `budget:"free-when-absent" json:"chosen,omitempty"`
 	// DelegationToken is the host's grant to use the owner's connection for this call. It
 	// is required at dispatch, not discovery, for a connection action with a
 	// ConnectionOwner. Only the host sets it, after consent. Route then selects the
@@ -772,6 +776,12 @@ type Actioner interface {
 // concurrently; honor cancellation and keep error text public-safe, as for Actioner.
 type ActionPreviewer interface {
 	PreviewAction(context.Context, ActionRequest) (sdkaction.Preview, error)
+}
+
+// ActionPlanner plans the actions that accept chosen objects. A provider that states FeatureActionPlan implements it,
+// as Controller does.
+type ActionPlanner interface {
+	PlanAction(context.Context, ActionRequest) (ActionPlan, error)
 }
 
 // ConnectionLifecycle is independent of finite operations and best-effort

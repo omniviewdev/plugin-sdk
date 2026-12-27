@@ -366,6 +366,9 @@ func (c *Controller[T]) Features(ctx context.Context) (FeatureSet, error) {
 			actionAccess = actionAccess || registration.ActionAccess != nil
 		}
 	}
+	if c.connectionActions != nil && c.connectionActions.planAction != nil {
+		features.Traits = append(features.Traits, FeatureActionPlan)
+	}
 	if actionAccess {
 		features.Traits = append(features.Traits, FeatureActionAccess)
 	}

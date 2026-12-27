@@ -1,14 +1,14 @@
 {
   "id": "sdk/resource@5",
   "native": "ResourceWire",
-  "revision": 24,
+  "revision": 25,
   "kind": [
     "proto",
     "wire-json",
     "traits"
   ],
   "direction": "both",
-  "digest": "sha256:c29d8767f23181ed5f11f1559303c026252802c0aa6025f5a52b90baf02289c4",
+  "digest": "sha256:44a9f98ea079d04762c2512900490c00b587b6a998f5f1ac8dc2988db3d26235",
   "items": [
     {
       "key": "enum:omniview.sdk.common.v1.ConnectionAutoConnectRetry",
@@ -29,6 +29,10 @@
     {
       "key": "field:omniview.resource.v2.ActionInput.action=3:singular:string:json=action",
       "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.ActionInput.chosen=12:repeated:omniview.resource.v2.ResourceReference:json=chosen",
+      "since": 25
     },
     {
       "key": "field:omniview.resource.v2.ActionInput.delegation_token=9:singular:bytes:json=delegationToken",
@@ -55,6 +59,10 @@
       "since": 1
     },
     {
+      "key": "field:omniview.resource.v2.ActionInput.plan=11:singular:bool:json=plan",
+      "since": 25
+    },
+    {
       "key": "field:omniview.resource.v2.ActionInput.reference=2:singular:omniview.resource.v2.ResourceReference:json=reference",
       "since": 1
     },
@@ -65,6 +73,22 @@
     {
       "key": "field:omniview.resource.v2.ActionInput.type_target=5:singular:omniview.resource.v2.TypeActionTarget:json=typeTarget",
       "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.ActionPlan.blockers=4:repeated:string:json=blockers",
+      "since": 25
+    },
+    {
+      "key": "field:omniview.resource.v2.ActionPlan.skipped=2:repeated:omniview.resource.v2.PlanSkip:json=skipped",
+      "since": 25
+    },
+    {
+      "key": "field:omniview.resource.v2.ActionPlan.targets=1:repeated:omniview.resource.v2.PlanTarget:json=targets",
+      "since": 25
+    },
+    {
+      "key": "field:omniview.resource.v2.ActionPlan.warnings=3:repeated:string:json=warnings",
+      "since": 25
     },
     {
       "key": "field:omniview.resource.v2.ActionStreamEvent.activity_json=5:singular:bytes:json=activityJson",
@@ -763,6 +787,38 @@
       "since": 1
     },
     {
+      "key": "field:omniview.resource.v2.PlanChange.op=2:singular:string:json=op",
+      "since": 25
+    },
+    {
+      "key": "field:omniview.resource.v2.PlanChange.path=1:singular:string:json=path",
+      "since": 25
+    },
+    {
+      "key": "field:omniview.resource.v2.PlanChange.value=3:singular:omniview.resource.v2.Value:json=value",
+      "since": 25
+    },
+    {
+      "key": "field:omniview.resource.v2.PlanSkip.reason=2:singular:string:json=reason",
+      "since": 25
+    },
+    {
+      "key": "field:omniview.resource.v2.PlanSkip.reference=1:singular:omniview.resource.v2.ResourceReference:json=reference",
+      "since": 25
+    },
+    {
+      "key": "field:omniview.resource.v2.PlanTarget.changes=3:repeated:omniview.resource.v2.PlanChange:json=changes",
+      "since": 25
+    },
+    {
+      "key": "field:omniview.resource.v2.PlanTarget.reference=1:singular:omniview.resource.v2.ResourceReference:json=reference",
+      "since": 25
+    },
+    {
+      "key": "field:omniview.resource.v2.PlanTarget.revision=2:singular:string:json=revision",
+      "since": 25
+    },
+    {
       "key": "field:omniview.resource.v2.QueryScope.constraints=1:repeated:omniview.resource.v2.ScopeConstraint:json=constraints",
       "since": 1
     },
@@ -1101,6 +1157,10 @@
     {
       "key": "field:omniview.resource.v2.Response.page=4:singular:omniview.resource.v2.SourcePage:oneof=result:json=page",
       "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.Response.plan=9:singular:omniview.resource.v2.ActionPlan:oneof=result:json=plan",
+      "since": 25
     },
     {
       "key": "field:omniview.resource.v2.Response.preview_json=8:singular:bytes:oneof=result:json=previewJson",
@@ -1679,6 +1739,10 @@
       "since": 1
     },
     {
+      "key": "message:omniview.resource.v2.ActionPlan",
+      "since": 25
+    },
+    {
       "key": "message:omniview.resource.v2.ActionStreamEvent",
       "since": 1
     },
@@ -1901,6 +1965,18 @@
     {
       "key": "message:omniview.resource.v2.OptionalHealth",
       "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.PlanChange",
+      "since": 25
+    },
+    {
+      "key": "message:omniview.resource.v2.PlanSkip",
+      "since": 25
+    },
+    {
+      "key": "message:omniview.resource.v2.PlanTarget",
+      "since": 25
     },
     {
       "key": "message:omniview.resource.v2.QueryScope",
@@ -2143,6 +2219,10 @@
       "since": 10
     },
     {
+      "key": "negotiated:trait:actionPlan",
+      "since": 25
+    },
+    {
       "key": "negotiated:trait:actionPreview",
       "since": 2
     },
@@ -2263,6 +2343,14 @@
       "since": 2
     },
     {
+      "key": "prop:action.Accepts.selection:string",
+      "since": 25
+    },
+    {
+      "key": "prop:action.Accepts.types:[]string",
+      "since": 25
+    },
+    {
       "key": "prop:action.AffectedFrame.final:bool",
       "since": 1
     },
@@ -2357,6 +2445,10 @@
     {
       "key": "prop:action.Confirmation.title:string",
       "since": 1
+    },
+    {
+      "key": "prop:action.Descriptor.accepts:action.Accepts:optional",
+      "since": 25
     },
     {
       "key": "prop:action.Descriptor.availability:action.Availability:optional",
@@ -3477,6 +3569,10 @@
     {
       "key": "trait:actionFormHints",
       "since": 10
+    },
+    {
+      "key": "trait:actionPlan",
+      "since": 25
     },
     {
       "key": "trait:actionPreview",

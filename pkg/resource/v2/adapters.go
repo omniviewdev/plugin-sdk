@@ -332,6 +332,9 @@ func toActionRequest(v ActionRequest) *resourcepb.ActionInput {
 		OperationId:     v.OperationID,
 		DelegationToken: bytes.Clone(v.DelegationToken),
 	}
+	for _, chosen := range v.Chosen {
+		p.Chosen = append(p.Chosen, toResourceReference(chosen))
+	}
 	scope := v.Scope()
 	if scope != sdkaction.ScopePlugin {
 		p.Route = toAccessRoute(v.Route)
@@ -773,6 +776,9 @@ func (d *adapterDecoder) action(p *resourcepb.ActionInput) ActionRequest {
 		Input:           d.value(p.GetInput()),
 		OperationID:     p.GetOperationId(),
 		DelegationToken: bytes.Clone(p.GetDelegationToken()),
+	}
+	for _, chosen := range p.GetChosen() {
+		v.Chosen = append(v.Chosen, d.reference(chosen))
 	}
 	// A missing route is the empty route of a plugin action. A message that carries
 	// a target or route it leaves empty is not the form the encoder writes: refuse it

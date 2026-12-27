@@ -37,7 +37,7 @@ func (d *Descriptor) UnmarshalJSON(data []byte) error {
 		"paramsSchema", "outputSchema", "hidden", "group", "order", "confirmation", "availability", "cancellation",
 		"deadlineSeconds", "progressSchema", "idempotent", "openWorld", "keybinding", "presentation", "bulk", "preview",
 		"follows", "minIntervalMs", "connectionOwner", "formState",
-		"reversedBy"); err != nil {
+		"reversedBy", "accepts"); err != nil {
 		return err
 	}
 	if raw := fields["keywords"]; raw != nil {
@@ -62,6 +62,11 @@ func (d *Descriptor) UnmarshalJSON(data []byte) error {
 	}
 	if raw := fields["follows"]; raw != nil {
 		if _, err = actionMetadataObject(raw, "self", "types", "where", "dimension"); err != nil {
+			return err
+		}
+	}
+	if raw := fields["accepts"]; raw != nil {
+		if _, err = actionMetadataObject(raw, "types", "selection"); err != nil {
 			return err
 		}
 	}

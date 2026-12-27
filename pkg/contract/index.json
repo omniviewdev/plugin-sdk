@@ -174,14 +174,14 @@
     {
       "id": "sdk/resource@5",
       "native": "ResourceWire",
-      "revision": 24,
+      "revision": 25,
       "kind": [
         "proto",
         "wire-json",
         "traits"
       ],
       "direction": "both",
-      "digest": "sha256:c29d8767f23181ed5f11f1559303c026252802c0aa6025f5a52b90baf02289c4",
+      "digest": "sha256:44a9f98ea079d04762c2512900490c00b587b6a998f5f1ac8dc2988db3d26235",
       "items": [
         {
           "key": "enum:omniview.sdk.common.v1.ConnectionAutoConnectRetry",
@@ -202,6 +202,10 @@
         {
           "key": "message:omniview.resource.v2.ActionInput",
           "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.ActionPlan",
+          "since": 25
         },
         {
           "key": "message:omniview.resource.v2.ActionStreamEvent",
@@ -426,6 +430,18 @@
         {
           "key": "message:omniview.resource.v2.OptionalHealth",
           "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.PlanChange",
+          "since": 25
+        },
+        {
+          "key": "message:omniview.resource.v2.PlanSkip",
+          "since": 25
+        },
+        {
+          "key": "message:omniview.resource.v2.PlanTarget",
+          "since": 25
         },
         {
           "key": "message:omniview.resource.v2.QueryScope",
@@ -668,6 +684,10 @@
           "since": 10
         },
         {
+          "key": "negotiated:trait:actionPlan",
+          "since": 25
+        },
+        {
           "key": "negotiated:trait:actionPreview",
           "since": 2
         },
@@ -838,6 +858,10 @@
         {
           "key": "trait:actionFormHints",
           "since": 10
+        },
+        {
+          "key": "trait:actionPlan",
+          "since": 25
         },
         {
           "key": "trait:actionPreview",
@@ -1949,13 +1973,13 @@
     {
       "id": "sdk/activity@1",
       "native": "ActivityWire",
-      "revision": 7,
+      "revision": 8,
       "kind": [
         "proto",
         "wire-json"
       ],
       "direction": "provided",
-      "digest": "sha256:e308c1050443236f596cda28563ca769ccd3dd7311efadd1b7e32e2b0adfb243",
+      "digest": "sha256:9bf3eb913c1b18a73e9a24068079adfc0a38622bf38c0df0ff953baa063a7af9",
       "items": [
         {
           "key": "message:omniview.activity.v1.BindRequest",
