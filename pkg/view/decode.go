@@ -141,7 +141,7 @@ func (d *decoder) notYAML(err error) {
 	if fault, fix, known := yamlFault(err); known {
 		message, hint = "The file is not valid YAML: "+fault+".", fix
 	}
-	d.report(lineIn(err.Error()), message, hint)
+	d.report(faultLine(err), message, hint)
 }
 
 // refused reports a refusal of the walk. Its sentence is taken from the walk's reason and its path is rewritten, so

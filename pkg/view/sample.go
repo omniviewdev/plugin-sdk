@@ -74,7 +74,7 @@ func notAnObject(err error) error {
 		return errors.New("the sample is empty")
 	}
 	message := "the sample is not valid YAML or JSON"
-	if line := lineIn(err.Error()); line > 0 {
+	if line := faultLine(err); line > 0 {
 		message += " at line " + strconv.Itoa(line)
 	}
 	if fault, _, known := yamlFault(err); known {

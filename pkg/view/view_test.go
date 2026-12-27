@@ -451,11 +451,11 @@ func TestDecodeSaysWhatIsWrongInTheYAML(t *testing.T) {
 		"a: [" + mark + "\n":                "a [ ] list is not closed",
 		"a: {b: " + mark + "\n":             "a { } mapping is not closed",
 		"a: 1\n" + mark + "\nc: 2\n":        `a key has no ":" after it`,
-		"a:\n  - b\n  " + mark + ": 1\n":    "a line of a list does not start with -",
+		"a:\n  - b\n  " + mark + ": 1\n":    "a line does not start with - as the items do",
 		"a: [\n":                            "a value is missing",
 		"a: \"\\q" + mark + "\"\n":          "starts no escape",
 		"a: " + mark + "\x00\n":             "the file holds a control character",
-		"a: " + mark + "\n- b\n":            "",
+		"a: " + mark + "\n- b\n":            "a line is indented or starts unlike the others",
 		"%YAML 1.1\n%YAML 1.1\n---\na: 1\n": "",
 	} {
 		_, issues := view.Decode([]byte(text))
@@ -477,4 +477,13 @@ func TestForeign(t *testing.T) {
 	unknown, foreign := view.Foreign("", view.View{Provider: "other"})
 	require.True(t, foreign, "nothing says that it is the plugin's own")
 	assert.NotEqual(t, other.Message, unknown.Message)
+}
+
+// Text after a quoted text is not a fault of indentation, and the line that is named is that of its section.
+func TestDecodeSaysWhatFollowsAQuotedText(t *testing.T) {
+	_, issues := view.Decode([]byte(minimal("  - id: a\n    kind: tags\n    title: \"Cost\" per hour\n    items: /a\n")))
+	require.Len(t, issues, 1)
+	assert.Equal(t, 5, issues[0].Line)
+	assert.Contains(t, issues[0].Message, "or text follows a quoted text, a ] or a }")
+	assert.Equal(t, "Align the members, or put the whole text in quotes.", issues[0].Hint)
 }

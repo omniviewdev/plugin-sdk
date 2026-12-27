@@ -180,7 +180,7 @@ An archive may be 1 GiB, compressed and not, and hold 16,384 entries of regular 
 
 ## Check a view
 
-A view file is the Overview of one type of object, written as data in YAML: no code, no Node, no backend. `ov view check` says whether a file holds to the format, and what a sample object has at each of its paths. A plugin [names its view files in `plugin.yaml`](capabilities.md#the-views-capability). Omniview 0.37 is the first release that reads view files; write `min_ide_version: 0.37.0`.
+A view file is the Overview of one type of object, written as data in YAML: no code, no Node, no backend. `ov view check` says whether a file holds to the format, and what a sample object has at each of its paths. A plugin [names its view files in `plugin.yaml`](capabilities.md#the-views-capability). Omniview 0.37 will be the first release that reads view files, and it is not out yet: write `min_ide_version: 0.37.0`.
 
 **The app draws a view only of a plugin's own types yet.** The example below is of a type of the `kubernetes` plugin, so a file of another plugin with these lines is not drawn: `ov view check` and `ov plugin check` warn of it. For a type of your own plugin, leave `provider` out.
 

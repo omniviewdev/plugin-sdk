@@ -65,7 +65,7 @@ func checkCommand() *cobra.Command {
 			"sample has nothing at is no error. A sample whose apiVersion and kind are those of another type, or that " +
 			"has nothing at any path, is one.\n\n" +
 			"Omniview draws a view only of a plugin's own types yet: a provider that names another plugin is warned of, " +
-			"by the plugin.yaml in the folder of the views or the one above.\n\n" +
+			"by the nearest plugin.yaml above the views.\n\n" +
 			"The check is offline: it cannot tell whether a type exists, and warns of it unless the apiVersion and kind " +
 			"of a sample confirm it. A warning fails nothing.\n\n" +
 			"Exit status: 0 no error, 1 errors, 2 command usage, 5 a file cannot be read.",
@@ -222,8 +222,11 @@ func check(paths []string, object string, wholeValues bool) (report, error) {
 // maxManifest is the most bytes that are read of a plugin.yaml.
 const maxManifest = 256 << 10
 
-// owners is, for each file, the id of the plugin that the plugin.yaml in its folder or in the one above says, or empty
-// where there is none that loads.
+// manifestFolders is how far above a view file its plugin.yaml is looked for: its folder and those above it.
+const manifestFolders = 5
+
+// owners is, for each file, the id of the plugin of the nearest plugin.yaml in its folder or above it, or empty where
+// there is none or it does not load.
 func owners(files []view.File) []string {
 	found := map[string]string{}
 	of := func(folder string) string {
@@ -231,13 +234,18 @@ func owners(files []view.File) []string {
 			return id
 		}
 		var id string
-		for _, at := range []string{folder, filepath.Join(folder, "..")} {
+		at := folder
+		for range manifestFolders {
 			data, err := readRegular(filepath.Join(at, "plugin.yaml"), maxManifest)
+			if errors.Is(err, fs.ErrNotExist) {
+				at = filepath.Join(at, "..")
+				continue
+			}
 			var manifest config.PluginMeta
 			if err == nil && manifest.Load(bytes.NewReader(data)) == nil {
 				id = manifest.ID
-				break
 			}
+			break
 		}
 		found[folder] = id
 		return id

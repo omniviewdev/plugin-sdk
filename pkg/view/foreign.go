@@ -19,7 +19,7 @@ func Foreign(plugin string, view View) (Issue, bool) {
 	}
 	if plugin == "" {
 		issue.Message = "Omniview draws a view only of a plugin's own types, and provider names a plugin."
-		issue.Hint = "Remove provider for a type of your own plugin: no plugin.yaml here says that it is this one."
+		issue.Hint = "Remove provider for a type of your own plugin: no plugin.yaml that can be read says it is this one."
 	}
 	return issue, true
 }
