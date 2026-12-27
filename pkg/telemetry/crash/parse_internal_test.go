@@ -201,7 +201,8 @@ func TestPIDRange(t *testing.T) {
 	}
 }
 
-// Printed by a Go 1.27.4 program built with -trimpath: the goroutine that panics, and one it started, have pprof labels.
+// Printed by a Go 1.27.4 program built with -trimpath: the goroutine that panics, and one it started, have pprof
+// labels.
 const labelledDump = `panic: crash while profiling
 
 goroutine 1 [running] {handler: apply, "resource type": "apps::v1::Deployment [x] {y}:"}:
@@ -234,8 +235,11 @@ func TestAGoroutineHeaderWithLabelsIsRead(t *testing.T) {
 		t.Fatalf("goroutines = %d, crashed = %d: %#v", len(p.Goroutines), p.Crashed, p.Goroutines)
 	}
 	crashed, labelled := p.Goroutines[0], p.Goroutines[2]
-	if crashed.ID != 1 || crashed.State != "running" || len(crashed.Frames) != 2 || crashed.Frames[0].Function != "main.apply" {
+	if crashed.ID != 1 || crashed.State != "running" || len(crashed.Frames) != 2 {
 		t.Fatalf("crashed goroutine: %#v", crashed)
+	}
+	if crashed.Frames[0].Function != "main.apply" {
+		t.Fatalf("crashed in %q", crashed.Frames[0].Function)
 	}
 	if labelled.ID != 6 || labelled.State != "sleep" {
 		t.Fatalf("labelled goroutine: %#v", labelled)
