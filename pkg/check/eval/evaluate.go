@@ -92,7 +92,7 @@ func (b *binding) verdicts(
 	r request,
 	dst []Evaluation,
 ) ([]Evaluation, uint64, error) {
-	b.meter = meter{spent: 0}
+	b.meter, b.reasonMeter = meter{spent: 0}, meter{spent: 0}
 	clear(b.act.bound)
 	clear(b.evalMemo)
 	b.now = r.now
@@ -107,12 +107,7 @@ func (b *binding) verdicts(
 	// The facts of the last evaluation are not those of this one.
 	b.self[factsField] = b.facts
 	fail := b.prepare(ctx, p)
-	// The facts are read: self.facts is one ordered map, however often it is selected, and it is that of the last
-	// evaluation where no fact has been read since.
-	if b.factsValue == nil || b.factsHeld != len(b.facts) {
-		b.factsValue, b.factsHeld = orderedAdapter{memo: nil}.NativeToValue(b.facts), len(b.facts)
-	}
-	b.self[factsField] = b.factsValue
+	b.holdFacts()
 	// The ports ran: no program runs for a context that they outlived.
 	if err := ctx.Err(); err != nil {
 		return dst, 0, err
@@ -129,6 +124,7 @@ func (b *binding) verdicts(
 				Detail:   "",
 				Message:  "",
 				Evidence: nil,
+				Reasons:  nil,
 				Cost:     0,
 			}
 			return append(
@@ -139,6 +135,15 @@ func (b *binding) verdicts(
 		return append(dst, Evaluation{Check: p.check.data.ID, Part: nil, Result: b.judge(ctx, p)}), b.meter.spent, nil
 	}
 	return b.judgeEach(ctx, p, r.fired, dst)
+}
+
+// holdFacts makes self.facts one ordered map, however often it is selected, of the facts that are read. It is
+// that of the last evaluation where no fact has been read since.
+func (b *binding) holdFacts() {
+	if b.factsValue == nil || b.factsHeld != len(b.facts) {
+		b.factsValue, b.factsHeld = orderedAdapter{memo: nil}.NativeToValue(b.facts), len(b.facts)
+	}
+	b.self[factsField] = b.factsValue
 }
 
 // judge decides one thing, the subject or one element of its list, with the
@@ -159,8 +164,13 @@ func (b *binding) judge(ctx context.Context, p *Program) check.Result {
 			Detail:   "",
 			Message:  b.message(ctx, p, items),
 			Evidence: items,
+			Reasons:  nil,
 			Cost:     0,
 		}
+		// The cost of the verdict is taken before the sentences of explains, which are no part of it.
+		result.Cost = b.meter.spent - before
+		result.Reasons = b.reasons(ctx, p, items)
+		return result
 	case value == types.False:
 		result = check.Result{
 			Outcome:  check.OutcomeClear,
@@ -168,6 +178,7 @@ func (b *binding) judge(ctx context.Context, p *Program) check.Result {
 			Detail:   "",
 			Message:  "",
 			Evidence: nil,
+			Reasons:  nil,
 			Cost:     0,
 		}
 	default:
@@ -184,6 +195,7 @@ func unknownResult(fail failure) check.Result {
 		Detail:   fail.detail,
 		Message:  "",
 		Evidence: nil,
+		Reasons:  nil,
 		Cost:     0,
 	}
 }
@@ -316,6 +328,7 @@ func (b *binding) clearGone(
 				Detail:   "",
 				Message:  "",
 				Evidence: nil,
+				Reasons:  nil,
 				Cost:     0,
 			},
 		})

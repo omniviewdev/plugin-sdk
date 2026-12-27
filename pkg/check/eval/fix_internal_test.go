@@ -34,7 +34,7 @@ func TestAMessageIsNotBuiltPastItsCap(t *testing.T) {
 	}
 	var written strings.Builder
 	b.meter = meter{spent: 0}
-	b.render(context.Background(), p, out[0].Result.Evidence, &written)
+	b.render(context.Background(), p.segments, out[0].Result.Evidence, &written)
 	if written.Len() > check.MaxMessageBytes+1 {
 		t.Fatalf("%d bytes written", written.Len())
 	}

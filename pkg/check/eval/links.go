@@ -35,6 +35,12 @@ const (
 	LinkDuplicate LinkKind = "duplicate"
 )
 
+// Checks gives the compiled check of an id, as a Library does. A host that holds the checks of several libraries
+// is one too.
+type Checks interface {
+	Check(id string) (*Check, bool)
+}
+
 // LinkedFinding is one open finding as DeclaredLinks reads it. Its texts are identities and are compared as they
 // are.
 type LinkedFinding struct {
@@ -49,7 +55,8 @@ type LinkedFinding struct {
 	// Fingerprint names the finding.
 	Fingerprint string
 	// Related holds, by the name of a related binding of the check, the subject keys of the objects that it
-	// reached. A binding that could not be read is left out, and with it the links that need it.
+	// reached, however many they are. A binding that could not be read is left out, and with it the links that
+	// need it.
 	Related map[string][]string
 }
 
@@ -64,23 +71,18 @@ type Link struct {
 	Reason string
 }
 
-// DeclaredLinks returns the links that the checks of a library declare between findings: a finding of a check
+// DeclaredLinks returns the links that checks declare between findings: a finding of a check
 // with explains causes the findings of the classes it names on the objects that the binding it names reached, and
 // a finding of a check with same_as is a duplicate of a finding of such a class on the same object, and on the
 // same part where both are about one. The links are ordered by kind, then From, then To, with no repeat. A
 // duplicate is given once, From the lesser fingerprint.
-func DeclaredLinks(lib *Library, findings []LinkedFinding) ([]Link, error) {
+func DeclaredLinks(checks Checks, findings []LinkedFinding) ([]Link, error) {
 	if len(findings) > MaxLinkFindings {
 		return nil, ErrTooManyLinks
 	}
 	for i := range findings {
 		if len(findings[i].Related) > check.MaxBindings {
 			return nil, ErrTooManyLinks
-		}
-		for _, reached := range findings[i].Related {
-			if len(reached) > check.MaxRelatedNodes {
-				return nil, ErrTooManyLinks
-			}
 		}
 	}
 	l := linker{
@@ -89,7 +91,7 @@ func DeclaredLinks(lib *Library, findings []LinkedFinding) ([]Link, error) {
 	}
 	for i := range findings {
 		l.classes[i] = findings[i].Class
-		if c, ok := lib.Check(findings[i].Check); ok {
+		if c, ok := checks.Check(findings[i].Check); ok {
 			l.declared[i] = c.data
 			l.classes[i] = c.data.Class
 		}
@@ -118,13 +120,18 @@ type linker struct {
 	over     bool
 }
 
+// spend takes one unit of the work of the call, and reports whether there was one left.
+func (l *linker) spend() bool {
+	if l.work--; l.work < 0 {
+		l.over = true
+	}
+	return !l.over
+}
+
 // each calls fn for every other finding on a subject, while the work lasts.
 func (l *linker) each(subject string, of int, fn func(other int)) {
 	for _, other := range l.subjects[subject] {
-		if l.work--; l.work < 0 {
-			l.over = true
-		}
-		if l.over {
+		if !l.spend() {
 			return
 		}
 		if l.findings[other].Fingerprint != l.findings[of].Fingerprint {
@@ -136,6 +143,10 @@ func (l *linker) each(subject string, of int, fn func(other int)) {
 func (l *linker) causes(i int) {
 	for _, explain := range l.declared[i].Explains {
 		for _, subject := range l.findings[i].Related[explain.Via] {
+			// A subject with no finding costs work too: a reach is as long as whoever gives it makes it.
+			if !l.spend() {
+				return
+			}
 			l.each(subject, i, func(other int) {
 				if classMatches(explain.Class, l.classes[other]) {
 					l.add(Link{

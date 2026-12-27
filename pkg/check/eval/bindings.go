@@ -75,6 +75,8 @@ type declaredBinding struct {
 	longest time.Duration
 	// named says that an expression that judges a subject names the binding, and hidden that no expression can.
 	named, hidden bool
+	// linkOnly says that explains names the binding and no expression does, those of the fixes included.
+	linkOnly bool
 }
 
 // declaredBindings returns the bindings of a check in the order of their names, which is the order in which
@@ -83,7 +85,7 @@ func declaredBindings(bind map[string]check.Binding) []declaredBinding {
 	out := make([]declaredBinding, 0, len(bind))
 	for _, name := range slices.Sorted(maps.Keys(bind)) {
 		declared := declaredBinding{
-			name: name, declaration: bind[name], window: "", longest: 0, named: false, hidden: false,
+			name: name, declaration: bind[name], window: "", longest: 0, named: false, hidden: false, linkOnly: false,
 		}
 		switch d := bind[name]; {
 		case d.History != nil:

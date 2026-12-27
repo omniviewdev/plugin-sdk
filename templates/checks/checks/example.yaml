@@ -95,7 +95,8 @@ checks:
       clears: [fixtures/job-stuck.yaml]
       unknown: [fixtures/job-stuck.yaml]
 
-  # A cause. Its finding groups the findings of the services that run on the host.
+  # A cause. Its finding groups the findings of the services that run on the host. No expression names the binding,
+  # so it is read only for the links: the host is down whether or not its services can be read.
   - id: example/host.down
     version: 1.0.0
     title: Host is down

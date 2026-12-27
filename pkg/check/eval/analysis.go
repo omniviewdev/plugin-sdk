@@ -94,7 +94,7 @@ func (c *Check) readSet(errs *problems) {
 	c.factReads.seen = nil
 	c.admitNames(names)
 	c.readExplains(parser)
-	c.readFixes(parser, explained)
+	c.markLinkOnly(c.readFixes(parser, explained))
 	for _, name := range slices.Sorted(maps.Keys(explained)) {
 		c.facts = append(c.facts, Fact{Name: name, Required: plain[name] && !optional[name]})
 	}
@@ -163,16 +163,31 @@ func (c *Check) readExplains(parser *cel.Env) {
 	}
 }
 
-// readFixes adds the facts that the expressions of the fixes read. One that does not compile reads nothing:
-// compileFixes reports it.
-func (c *Check) readFixes(parser *cel.Env, facts map[string]bool) {
+// readFixes adds the facts that the expressions of the fixes read, and returns the names they read from their
+// environment. One that does not compile reads nothing: compileFixes reports it.
+func (c *Check) readFixes(parser *cel.Env, facts map[string]bool) []string {
+	var names []string
 	for _, e := range c.fixExpressions() {
 		if ast, problem := c.fixSyntax(parser, e.source, nil); problem == "" {
 			found, _ := analyze(ast)
 			for _, fact := range found.reads {
 				facts[fact.name] = true
 			}
+			if len(c.data.Explains) > 0 {
+				names = append(names, globalNames(ast)...)
+			}
 		}
+	}
+	return names
+}
+
+// markLinkOnly marks the bindings that explains names and no expression does.
+func (c *Check) markLinkOnly(fixNames []string) {
+	for i := range c.bindings {
+		declared := &c.bindings[i]
+		declared.linkOnly = !declared.named && declared.declaration.Related != nil &&
+			(declared.hidden || !slices.Contains(fixNames, declared.name)) &&
+			slices.ContainsFunc(c.data.Explains, func(e check.Explain) bool { return e.Via == declared.name })
 	}
 }
 

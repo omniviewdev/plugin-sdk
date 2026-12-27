@@ -17,6 +17,9 @@ type Read struct {
 	// Reason is why the binding cannot be read whatever the subject, which is the reason that an evaluation gives for
 	// it, and empty when it can be asked for.
 	Reason check.Reason
+	// LinkOnly says that explains names the binding and no expression does. It is no part of a verdict: an
+	// evaluation does not ask for it, and a host reads it only to link findings.
+	LinkOnly bool
 }
 
 // Reads returns what the check reads with the params, from BindParams, or the zero Params for the defaults, in the
@@ -34,7 +37,7 @@ func (c *Check) Reads(params Params) []Read {
 	out := make([]Read, len(c.bindings))
 	for i := range c.bindings {
 		declared := &c.bindings[i]
-		out[i] = Read{Name: declared.name, Binding: declared.declaration}
+		out[i] = Read{Name: declared.name, Binding: declared.declaration, LinkOnly: declared.linkOnly}
 		if foreign {
 			out[i].Reason = invalidBinding().reason
 			continue
