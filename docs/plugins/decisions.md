@@ -32,7 +32,7 @@ This page lives in plugin-sdk, in `docs/plugins/`, because the plan puts every n
 
 ## What follows from the answers
 
-- **Question 1** leaves W3, compatibility K7 and views V6 waiting only on U0b, which relicenses the two packages and then publishes the kit.
+- **Question 1** is done: the two packages are Apache-2.0 and the kit is on npm. `templates/ui` installs the three from npm.
 - **Questions 3, 11 and 12** are the three that still block a phase (W4). They are the plan's proposed answers; W4 builds on them unless Joshua overrules one.
 - **Question 5** removes the `sdk_protocol_version` manifest key; templates must not copy it while it exists, and the migration note tells authors it is gone.
 - **Question 13** is a rename with no alias. Old `ui/` uses the word only in its own labels, not in these bindings, and stays as it is.

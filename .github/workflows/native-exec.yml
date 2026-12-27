@@ -59,6 +59,17 @@ jobs:
         run: >-
           go test ./internal/contractgen -run TestCommittedSnapshotsAgainstTheBaseline
           -against "$BASELINE" -against-required -count=1
+      # templates/ui as an author gets it: copied out of the tree, installed from npm, type-checked, tested and built.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "26.13.0"
+      - uses: pnpm/setup@fa36a5ef7dcdefc3a7cb25655c122e00cf6e636e # v3.1.2
+        with:
+          version: 12.14.0
+          node-version-file: "false"
+          install: false
+      - name: UI template
+        run: bash hack/templates-check.sh
   sdk-race:
     name: SDK suite (race)
     runs-on: ubuntu-latest

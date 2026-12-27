@@ -80,3 +80,9 @@ artifact to attach to the release.
 4. `hack/release.sh 0.60.0 --index-out /tmp/contract-index.json` on the merged `main`, which is `origin/main` again: it
    says the section is already there and prints the tag command for that exact commit. Run the two commands it prints.
 5. Attach `/tmp/contract-index.json` to the release.
+
+## The UI template
+
+`templates/ui` pins `@omniviewdev/kit`, `@omniviewdev/runtime` and `@omniviewdev/vite-plugin` at one exact version. Before a
+tag, move the three pins to the version of the host release that goes with it (`npm view @omniviewdev/runtime dist-tags`) and
+run `bash hack/templates-check.sh`. CI runs the same script on every pull request.
