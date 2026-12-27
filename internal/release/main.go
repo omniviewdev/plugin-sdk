@@ -20,7 +20,8 @@ const (
 const releaseUsage = `usage: hack/release.sh <version> [--previous <tag>] [--write] [--index-out <file>]
                        [--date YYYY-MM-DD] [--no-fetch]
 
-Checks a release and prints what it would do. Nothing is changed unless --write (CHANGELOG.md) or --index-out is given.
+Checks a release and prints what it would do. Nothing is changed unless --write (CHANGELOG.md and the package versions
+of the templates) or --index-out is given.
 It never commits, tags or pushes: it prints the annotated tag command.`
 
 // Main is the command line of hack/release.sh: the version, then flags in any order. It returns the exit code: 0 when

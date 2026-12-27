@@ -30,6 +30,8 @@ type commands struct {
 	// lintExit is how buf lint ends: 0 as buf does (100 with findings, success without), a status to end with it, -1
 	// for success whatever was written, -2 for a program that was killed.
 	lintExit int
+	// tags is what npm view answers for a package, where it is not the dist-tags of a nightly.
+	tags map[string]string
 }
 
 // exitError is the error of a program that exited with a status.
@@ -82,6 +84,14 @@ func (c *commands) tools() release.ProtoTools {
 				if strings.HasPrefix(line, prefix) {
 					return err
 				}
+			}
+			if strings.HasPrefix(line, "npm view ") {
+				answer, set := c.tags[args[1]]
+				if !set {
+					answer = `{"latest":"0.36.0","nightly":"` + nightly + `"}`
+				}
+				_, _ = io.WriteString(stdout, answer)
+				return nil
 			}
 			if strings.HasPrefix(line, "buf lint") {
 				return c.lint(stdout, strings.Contains(line, ".git#tag="))

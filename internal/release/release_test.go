@@ -149,6 +149,7 @@ func newFixture(t *testing.T) *fixture {
 	git(t, dir, "checkout", "-q", "-b", "main")
 	f := &fixture{t: t, origin: origin, dir: dir}
 	write(t, dir, "README.md", "readme\n")
+	write(t, dir, templateFile, templateJSON(nightly))
 	f.commitSnapshots("first", surface("sdk/a@1", 1, "rpc:a", "rpc:b"), surface("sdk/b@1", 0, "rpc:c"))
 	git(t, dir, "tag", "-a", "v0.1.0", "-m", "v0.1.0")
 	git(t, dir, "push", "-q", "origin", "main", "--tags")
