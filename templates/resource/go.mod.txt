@@ -2,7 +2,7 @@ module omniview.local/template-resource
 
 go 1.27.0
 
-require github.com/omniviewdev/plugin-sdk v0.81.1
+require github.com/omniviewdev/plugin-sdk v0.82.0
 
 // Go does not take over the replacements of a dependency: these are the two forks that the SDK builds with.
 replace cel.dev/cel-go => github.com/omniviewdev/cel-go v0.33.2-0.20261028172556-d7bb038d8c7b
