@@ -474,7 +474,11 @@ func (c *checker) compareOwn() outcome {
 		return couldNot("the contract index in " + runtimePackage + " cannot be read: " + reason(err))
 	}
 	if minimum != "" {
-		c.targets[target].NotCompared = append(c.targets[target].NotCompared, "min_ide_version "+minimum)
+		held := &c.targets[target]
+		held.NotCompared = append(held.NotCompared, "min_ide_version "+minimum)
+		if held.Fit == contract.FitFits {
+			held.Fit = contract.FitUnknown
+		}
 		c.notComparedWith(minimum)
 	}
 	return ran

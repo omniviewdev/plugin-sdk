@@ -167,6 +167,9 @@ func TestTheVerdictPassesOnlyWhatWasCompared(t *testing.T) {
 	} {
 		require.Equal(t, contract.VerifyUnverified, verdict(Report{Targets: []Target{target}}, false), target.Fit)
 	}
+	skipped := full
+	skipped.NotCompared = []string{"actions (the plugin's SDK does not list them)"}
+	require.Equal(t, contract.VerifyUnverified, verdict(skipped, false))
 	blocked := full
 	blocked.Stages = []Stage{{Stage: StageGo, State: StateNotRun, blocked: true}}
 	require.Equal(t, contract.VerifyUnverified, verdict(blocked, false))

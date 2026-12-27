@@ -22,6 +22,8 @@ const (
 
 	// describeEnvironment asks a binary to describe itself; it is sdk.DescribeEnvironment.
 	describeEnvironment = "OMNIVIEW_DESCRIBE"
+	// describeActionsEnvironment asks an SDK that knows it for the declared actions too.
+	describeActionsEnvironment = "OMNIVIEW_DESCRIBE_ACTIONS"
 
 	// stderrTail is how much of a failed run's standard error is shown.
 	stderrTail = 1 << 10
@@ -63,25 +65,25 @@ func (e *UnfinishedError) Error() string { return "pack: " + e.Why }
 // environment but PATH and the temporary folders, and an empty home, which is also its working folder. Its process
 // group is killed at the deadline, and it is killed when it writes more than a description may hold. This bounds a run;
 // it is not a sandbox, and pack runs only binaries the author built.
-func runDescribe(ctx context.Context, binary string, deadline time.Duration) ([]byte, error) {
+func runDescribe(ctx context.Context, binary string, deadline time.Duration, asks ...string) ([]byte, error) {
 	home, err := os.MkdirTemp("", "ov-describe-*")
 	if err != nil {
 		return nil, err
 	}
-	out, err := describeIn(ctx, home, binary, deadline)
+	out, err := describeIn(ctx, home, binary, deadline, asks...)
 	if err = errors.Join(err, os.RemoveAll(home)); err != nil {
 		return nil, err
 	}
 	return out, nil
 }
 
-func describeIn(ctx context.Context, home, binary string, deadline time.Duration) ([]byte, error) {
+func describeIn(ctx context.Context, home, binary string, deadline time.Duration, asks ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, deadline)
 	defer cancel()
 
 	cmd := exec.CommandContext(ctx, binary)
 	cmd.Dir = home
-	cmd.Env = []string{describeEnvironment + "=1", "HOME=" + home, "USERPROFILE=" + home}
+	cmd.Env = append([]string{describeEnvironment + "=1", "HOME=" + home, "USERPROFILE=" + home}, asks...)
 	for _, name := range []string{"PATH", "TMPDIR", "TMP", "TEMP", "SystemRoot"} {
 		if value, set := os.LookupEnv(name); set {
 			cmd.Env = append(cmd.Env, name+"="+value)

@@ -62,6 +62,11 @@ const (
 	RuleIcon            = "publish.icon"
 	RulePlaceholder     = "publish.placeholder"
 	RuleNoBackend       = "publish.no-backend"
+	RuleTypesNear       = "types.near"
+	RuleActionUnknown   = "action.unknown"
+	RuleActionParameter = "action.parameter"
+	RuleSameLabel       = "offers.same-label"
+	RuleNeverRuns       = "check.not-run"
 )
 
 // hints says, for every rule of this package and of the K table, what to do about its finding. hintOf knows the rest.
@@ -83,27 +88,32 @@ var hints = map[string]string{
 	RuleUIBuild:         "Run pnpm run build in ui/.",
 	RuleNoAdmission: "Add a test that calls admit of @omniviewdev/runtime/ui/testing, as src/entry.test.ts of the " +
 		"template does.",
-	RuleArchive:     "ov plugin pack stops at the same: correct what it names.",
-	RuleChanged:     "Run the check again, without editing while it runs.",
-	RuleMissing:     "Add the keys to plugin.yaml.",
-	RuleRepository:  "Write the repository as https://github.com/<owner>/<name>.",
-	RuleReadme:      "Write a README.md of at most 256 KiB of UTF-8 text: the listing shows it.",
-	RuleLicence:     "Add a LICENSE file with the licence you publish under.",
-	RuleIcon:        "Add an image to the plugin and name it with icon_url.",
-	RulePlaceholder: "Say what your plugin does in the description of plugin.yaml and in README.md.",
-	RuleNoBackend:   "The marketplace takes no plugin without a backend yet: share the archive as a file.",
-	"K001":          "The app has no such part: update the app, or do without the part.",
-	"K002":          "The app has another major of this part: build against the app's version of the packages.",
-	"K003":          "The plugin needs a newer app than this: say so with min_ide_version, or use an older package.",
-	"K004":          "The app lacks this item: update the app, or do without it.",
-	"K005":          "Build again and pack again: the facts must be of this build.",
-	"K006":          "Declare in plugin.yaml what the binary serves, and nothing more.",
-	"K007":          "Build the UI with omniviewBundleV1() and pack with ov plugin pack.",
-	"K008":          "Publish the plugin that owns this part first.",
-	"K009":          "Correct plugin.yaml.",
-	"K010":          "Correct the data file named.",
-	"K011":          "Correct the type error named.",
-	"K012":          "Correct what the probe names.",
+	RuleArchive:         "ov plugin pack stops at the same: correct what it names.",
+	RuleChanged:         "Run the check again, without editing while it runs.",
+	RuleMissing:         "Add the keys to plugin.yaml.",
+	RuleRepository:      "Write the repository as https://github.com/<owner>/<name>.",
+	RuleReadme:          "Write a README.md of at most 256 KiB of UTF-8 text: the listing shows it.",
+	RuleLicence:         "Add a LICENSE file with the licence you publish under.",
+	RuleIcon:            "Add an image to the plugin and name it with icon_url.",
+	RulePlaceholder:     "Say what your plugin does in the description of plugin.yaml and in README.md.",
+	RuleNoBackend:       "The marketplace takes no plugin without a backend yet: share the archive as a file.",
+	RuleTypesNear:       "If both mean the same, write them the same.",
+	RuleActionUnknown:   "Name an action that the backend declares.",
+	RuleActionParameter: "Fill every parameter that the action requires and that no person types.",
+	RuleSameLabel:       "Give each its own label.",
+	RuleNeverRuns:       "Take it out until Omniview runs checks on shared types.",
+	"K001":              "The app has no such part: update the app, or do without the part.",
+	"K002":              "The app has another major of this part: build against the app's version of the packages.",
+	"K003":              "The plugin needs a newer app than this: say so with min_ide_version, or use an older package.",
+	"K004":              "The app lacks this item: update the app, or do without it.",
+	"K005":              "Build again and pack again: the facts must be of this build.",
+	"K006":              "Declare in plugin.yaml what the binary serves, and nothing more.",
+	"K007":              "Build the UI with omniviewBundleV1() and pack with ov plugin pack.",
+	"K008":              "Publish the plugin that owns this part first.",
+	"K009":              "Correct plugin.yaml.",
+	"K010":              "Correct the data file named.",
+	"K011":              "Correct the type error named.",
+	"K012":              "Correct what the probe names.",
 }
 
 // hintOf is what to do about a finding of the rule.
@@ -133,6 +143,8 @@ type Report struct {
 	Asks     Asks                   `json:"asks"`
 	Sizes    []Size                 `json:"sizes"`
 	Findings []contract.Finding     `json:"findings"`
+	// NotCompared names what the rules of what says nothing could not look at.
+	NotCompared []string `json:"notCompared,omitempty"`
 }
 
 // Stage is one stage of a check.

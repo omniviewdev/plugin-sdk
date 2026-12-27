@@ -27,6 +27,34 @@
           "items": { "type": "string", "maxLength": 64, "pattern": "^[A-Za-z0-9._-]+$" }
         }
       }
+    },
+    "actions": {
+      "type": "array",
+      "maxItems": 256,
+      "description": "The declared actions of the plugin's connections. Sent only to a reader that sets OMNIVIEW_DESCRIBE_ACTIONS to 1 as well; absent from an SDK that does not list them.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "params", "text", "required"],
+        "properties": {
+          "id": { "type": "string", "minLength": 1, "maxLength": 256 },
+          "params": { "$ref": "#/$defs/names" },
+          "text": { "$ref": "#/$defs/names", "description": "The parameters that are strings, which a host can fill." },
+          "required": { "$ref": "#/$defs/names" }
+        }
+      }
+    },
+    "actionsUnlisted": {
+      "type": "boolean",
+      "description": "In place of actions: the SDK was asked for them and cannot list them."
+    }
+  },
+  "$defs": {
+    "names": {
+      "type": "array",
+      "maxItems": 64,
+      "uniqueItems": true,
+      "items": { "type": "string", "minLength": 1, "maxLength": 256 }
     }
   }
 }

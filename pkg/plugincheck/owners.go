@@ -12,6 +12,12 @@ import (
 	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 )
 
+// exporter is one owner and the types that its manifest exports.
+type exporter struct {
+	id    string
+	types []string
+}
+
 // checkOwners warns of what the manifest asks of an owner that the owner does not export. Without the owner's
 // manifest nothing can be said, so only the owners that the options name are compared.
 func (c *checker) checkOwners() {
@@ -34,6 +40,9 @@ func (c *checker) checkOwner(path string) {
 	if err = owner.Load(bytes.NewReader(data)); err != nil || owner.Validate() != nil {
 		unreadable("The owner's plugin.yaml is not a valid manifest.")
 		return
+	}
+	if owner.Exports != nil && owner.Exports.Connections != nil {
+		c.exported = append(c.exported, exporter{id: owner.ID, types: owner.Exports.Connections.ResourceTypes})
 	}
 	warn := func(message string) {
 		c.report(StageManifest, RuleNotExported, contract.SeverityWarning, manifestName, 0, message)

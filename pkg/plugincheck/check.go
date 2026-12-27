@@ -75,6 +75,13 @@ type checker struct {
 	targets []Target
 	sizes   []Size
 
+	// sources are the sources of the UI once they were read.
+	sources map[string]string
+	// exported are the types that the owners of the options export.
+	exported []exporter
+	// notLooked names what the rules of what says nothing could not look at.
+	notLooked []string
+
 	// bundled is closed when the UI is built, or will not be: tests of either language may read what it wrote.
 	bundled     chan struct{}
 	onceBundled sync.Once
@@ -195,6 +202,7 @@ func Run(ctx context.Context, opts Options) (Report, error) {
 	stages := []Stage{c.timed(StageManifest, c.checkManifest)}
 	if opts.Quick {
 		stages = append(stages, c.timed(StageVersions, c.checkVersions))
+		c.checkWritten(ctx)
 	} else {
 		var build sync.WaitGroup
 		var goStage, uiStage Stage
@@ -204,6 +212,9 @@ func Run(ctx context.Context, opts Options) (Report, error) {
 			uiStage = c.timed(StageUI, func() outcome { return c.checkUI(ctx) })
 		})
 		build.Wait()
+		// After both builds: the offers are the UI's, and the actions they name the backend's.
+		c.checkWritten(ctx)
+		uiStage = c.restated(uiStage)
 		// After the builds, which download the SDK that the versions are compared with.
 		stages = append(stages, c.timed(StageVersions, c.checkVersions), goStage, uiStage,
 			c.timed(StageArchive, func() outcome { return c.checkArchive(ctx) }),
@@ -214,10 +225,14 @@ func Run(ctx context.Context, opts Options) (Report, error) {
 		return Report{}, errors.Join(errors.New("plugincheck: the check was interrupted"), err)
 	}
 
+	for i := range stages {
+		stages[i] = c.restated(stages[i])
+	}
 	report := Report{
 		Format: Format, Stages: stages, Targets: c.targets, Sizes: c.sizes, Findings: order(c.findings, c.flooded),
 		Asks: Asks{Capabilities: []string{}, Connections: []Connection{}},
 	}
+	report.NotCompared = c.notLooked
 	if report.Targets == nil {
 		report.Targets = []Target{}
 	}
@@ -232,6 +247,14 @@ func Run(ctx context.Context, opts Options) (Report, error) {
 	return report, nil
 }
 
+// restated is the stage with what was found after it ran.
+func (c *checker) restated(stage Stage) Stage {
+	if c.errorsOf(stage.Stage) > 0 {
+		stage.State = StateFailed
+	}
+	return stage
+}
+
 // verdict is fail for an error, pass only when an app build was compared with all that the plugin uses, and unverified
 // otherwise.
 func verdict(report Report, quick bool) contract.VerifyVerdict {
@@ -239,7 +262,7 @@ func verdict(report Report, quick bool) contract.VerifyVerdict {
 		return contract.VerifyFail
 	}
 	compared := func(t Target) bool { return t.Fit == contract.FitFits && len(t.NotCompared) == 0 }
-	if quick || report.Incomplete() || len(report.Targets) == 0 ||
+	if quick || report.Incomplete() || len(report.NotCompared) > 0 || len(report.Targets) == 0 ||
 		slices.ContainsFunc(report.Targets, func(t Target) bool { return !compared(t) }) {
 		return contract.VerifyUnverified
 	}
