@@ -40,7 +40,7 @@ func TestAnUnpromptedSignInIsBoundedVisibleText(t *testing.T) {
 	}
 }
 
-// Through the client itself: a host that announces the duty is told it on every call and stream, and another is not.
+// Through the client itself: a host that announces the duty is told it, and another is not.
 func TestAClientIsToldOfASharedSignInOnlyWhereItAsked(t *testing.T) {
 	t.Parallel()
 
