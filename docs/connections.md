@@ -108,6 +108,18 @@ A list holds 1 to 100 action ids of at most 128 bytes, and needs a type lent for
 
 **Versions.** Omniview 0.36.0 ignores the key. A host built with a plugin SDK before this one refuses the manifest for the unknown key, as for `grants`.
 
+## Checks on a shared type
+
+Omniview 0.37 runs a plugin's check on another plugin's connection. The check names the owner under `target.provider`, and the manifest asks to `enumerate` the type. It runs where all of this holds:
+
+- the owner lends the type, which is neither sensitive nor hidden from agents;
+- a check of the owner's, or one the person wrote, reads the type already, and reads bodies if yours does: your check opens no source of its own;
+- your check reads no signal and no fact of the owner's plugin, only what the host derives from the object. A body is masked as every shared read is, and a check that is lent the type only to read offers no action.
+
+The Checks page of the connection says why a check did not run. When the sharing ends, what was found goes with it.
+
+A plugin of only checks may require connections, to read only (`catalog`, `get`, `enumerate`), and then names `min_ide_version: 0.37.0` or later. It has no process to change anything with, and an older Omniview refuses its manifest. A data-only plugin with `views` or `agent` requires no connection.
+
 ## Wire the controller and hooks
 
 `pkg/resource/v2/provider_options.go` — contextual declarations from [source](../pkg/resource/v2/provider_options.go), with comments omitted. These types use that package's `context`, `types`, and resource declarations.

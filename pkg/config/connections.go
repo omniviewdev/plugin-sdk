@@ -131,7 +131,10 @@ const (
 	// everyType is the pattern of an export of all types. A requirement names what it reads and may not hold it.
 	everyType = "*"
 
-	operationUpdate = "update"
+	operationCatalog   = "catalog"
+	operationGet       = "get"
+	operationEnumerate = "enumerate"
+	operationUpdate    = "update"
 
 	// maxRequirementPairs bounds what one requirement asks, over all its grants.
 	maxRequirementPairs = 1000
@@ -149,7 +152,7 @@ func validateConnectionLists(operations, patterns []string, export bool) error {
 	}
 	seen := map[string]bool{}
 	for _, op := range operations {
-		if op != "catalog" && op != "get" && op != "enumerate" && op != operationUpdate {
+		if op != operationCatalog && op != operationGet && op != operationEnumerate && op != operationUpdate {
 			return fmt.Errorf("unknown connection operation %q", op)
 		}
 		if seen[op] {

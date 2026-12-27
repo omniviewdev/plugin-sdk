@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	"github.com/omniviewdev/plugin-sdk/pkg/pack"
 	"github.com/omniviewdev/plugin-sdk/pkg/typeselect"
@@ -482,14 +483,14 @@ func listOf(names []string) string {
 	return strings.Join(names, ", ")
 }
 
-// checkNeverRuns says the checks that are of a type of a plugin that this one requires.
+// checkNeverRuns says the checks of a type of another plugin that this one does not ask to enumerate: Omniview runs a
+// check on the connection of another plugin where the type is lent for that.
 func (c *checker) checkNeverRuns() {
-	if c.meta.Requires == nil {
-		return
-	}
-	required := map[string]bool{}
-	for _, connection := range c.meta.Requires.Connections {
-		required[connection.Plugin] = true
+	required := map[string]config.ConnectionRequirement{}
+	if c.meta.Requires != nil {
+		for _, connection := range c.meta.Requires.Connections {
+			required[connection.Plugin] = connection
+		}
 	}
 	for file, held := range c.checkPacks() {
 		data, err := c.read(file, maxSourceBytes)
@@ -497,11 +498,25 @@ func (c *checker) checkNeverRuns() {
 			continue
 		}
 		for _, declared := range held.Checks {
-			if provider := declared.Target.Provider; provider != c.meta.ID && required[provider] {
-				c.report(StageManifest, RuleNeverRuns, contract.SeverityWarning, file, lineOfName(data, declared.ID, false),
-					oneLine(strconv.Quote(clipped(declared.ID))+" checks a type of "+clipped(provider)+". Omniview runs a "+
-						"plugin's checks on its own connections only, so this one never runs."))
+			provider, typ := declared.Target.Provider, declared.Target.Type
+			// A target without a provider is refused as the pack is, which says it once.
+			if provider == "" || provider == c.meta.ID || enumerates(required[provider], typ) {
+				continue
 			}
+			c.report(StageManifest, RuleNeverRuns, contract.SeverityWarning, file, lineOfName(data, declared.ID, false),
+				oneLine(strconv.Quote(clipped(declared.ID))+" checks a type of "+clipped(provider)+
+					" that requires.connections does not ask to enumerate, so it never runs."))
 		}
 	}
+}
+
+// enumerates reports whether the requirement asks to enumerate something of a check's target: a literal type as a grant
+// reads it, where "a/*" holds no type "a/", and of a pattern a type that both cover.
+func enumerates(requirement config.ConnectionRequirement, target string) bool {
+	if !strings.Contains(target, "*") {
+		return requirement.Asks("enumerate", target)
+	}
+	return slices.ContainsFunc(requirement.Pairs(), func(pair config.ConnectionPair) bool {
+		return pair.Operation == "enumerate" && typeselect.Overlaps(pair.ResourceType, target)
+	})
 }

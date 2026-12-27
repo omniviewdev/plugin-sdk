@@ -1,6 +1,7 @@
 package config
 
 import (
+	"cmp"
 	"encoding/json"
 	strictJSON "encoding/json/v2"
 	"errors"
@@ -132,15 +133,47 @@ func (m *PluginMeta) validateDataDeclarationsAt() (string, error) {
 
 	if m.IsDataOnly() && m.Requires != nil && len(m.Requires.Connections) > 0 {
 		switch {
-		case hasThemes:
-			return pathRequiresConnections, errors.New("data-only themes cannot declare requires.connections")
-		case hasChecks:
-			return pathRequiresConnections, errors.New("data-only checks cannot declare requires.connections")
 		case hasViews:
 			return pathRequiresConnections, errors.New("data-only views cannot declare requires.connections")
-		default:
+		case hasAgent:
 			return pathRequiresConnections, errors.New("data-only agent cannot declare requires.connections")
+		case hasChecks:
+			return m.validateCheckRequiresAt()
+		default:
+			return pathRequiresConnections, errors.New("data-only themes cannot declare requires.connections")
 		}
+	}
+	return "", nil
+}
+
+// releaseBefore reports whether version names no release, or one before than.
+func releaseBefore(version, than string) bool {
+	numbers, others := releaseVersion.FindStringSubmatch(version), releaseVersion.FindStringSubmatch(than)
+	// No number has a leading zero, so a longer one is greater.
+	return numbers == nil || slices.CompareFunc(numbers[1:], others[1:], func(a, b string) int {
+		return cmp.Or(cmp.Compare(len(a), len(b)), strings.Compare(a, b))
+	}) < 0
+}
+
+// checkRequiresRelease is the first Omniview that installs a data-only plugin whose checks require connections.
+const checkRequiresRelease = "0.37.0"
+
+// validateCheckRequiresAt holds a data-only plugin with checks to what the host does for it: it runs the checks on what
+// the owner lends, so the plugin asks to read and never to change, and names a release that knows this.
+func (m *PluginMeta) validateCheckRequiresAt() (string, error) {
+	for _, requirement := range m.Requires.Connections {
+		for _, grant := range requirement.AsGrants() {
+			if slices.ContainsFunc(grant.Operations, func(op string) bool {
+				return op != operationCatalog && op != operationGet && op != operationEnumerate
+			}) {
+				return pathRequiresConnections, errors.New(
+					"data-only checks require connections to read only: catalog, get or enumerate")
+			}
+		}
+	}
+	if releaseBefore(m.MinIDEVersion, checkRequiresRelease) {
+		return "min_ide_version", errors.New("plugin.yaml: data-only checks that require connections need " +
+			`min_ide_version "` + checkRequiresRelease + `" or later (at min_ide_version)`)
 	}
 	return "", nil
 }

@@ -105,7 +105,7 @@ var hints = map[string]string{
 	RuleActionUnknown:   "Name an action that the backend declares.",
 	RuleActionParameter: "Fill every parameter that the action requires and that no person types.",
 	RuleSameLabel:       "Give each its own label.",
-	RuleNeverRuns:       "Take it out until Omniview runs checks on shared types.",
+	RuleNeverRuns:       "Ask to enumerate the type under requires.connections, or take the check out.",
 	RuleViewUnnamed:     "Name it under views.files, or take it out of views/.",
 	RuleViewMinimum: "Write min_ide_version: " + view.FirstRelease +
 		", the first release of Omniview that reads view files.",

@@ -693,7 +693,7 @@ func TestTwoOffersWithOneNameOnOnePage(t *testing.T) {
 	require.Empty(t, silent(looked(t, other)))
 }
 
-func TestACheckOfAnotherPluginsTypeNeverRuns(t *testing.T) {
+func TestACheckOfAnotherPluginsTypeThatIsNotAskedForNeverRuns(t *testing.T) {
 	plugin := files()
 	plugin["plugin.yaml"] += requiring + "checks:\n  packs: [checks/nodepools.yaml]\n"
 	// A plugin of only data requires no connection: this one has a backend too.
@@ -714,8 +714,38 @@ checks:
 `
 	report := check(t, plugincheck.Options{Dir: write(t, plugin), Quick: true})
 	require.Equal(t, []string{`checks/nodepools.yaml:3: warning check.not-run: "notes/nodepool.not-ready" checks a ` +
-		`type of kubernetes. Omniview runs a plugin's checks on its own connections only, so this one never runs.`},
+		`type of kubernetes that requires.connections does not ask to enumerate, so it never runs.`},
 		silent(report), report.Findings)
+
+	// With nothing asked of the other plugin it never runs either.
+	asked := plugin["plugin.yaml"]
+	plugin["plugin.yaml"] = strings.Replace(asked, requiring, "", 1)
+	require.Len(t, silent(check(t, plugincheck.Options{Dir: write(t, plugin), Quick: true})), 1)
+	plugin["plugin.yaml"] = asked
+
+	// Once the type is asked for to be enumerated, Omniview may run it.
+	plugin["plugin.yaml"] = strings.Replace(plugin["plugin.yaml"], "[catalog, get, update]", "[catalog, enumerate]", 1)
+	require.Empty(t, silent(check(t, plugincheck.Options{Dir: write(t, plugin), Quick: true})))
+
+	// A pattern that is asked holds the types beneath it and not its bare prefix. A target of many types runs on those
+	// that are asked.
+	plugin["plugin.yaml"] = strings.Replace(plugin["plugin.yaml"], `"k8s:karpenter.sh/nodepools"`, `"k8s:acme.io/*"`, 1)
+	warned := func(target string) []string {
+		pack := plugin["checks/nodepools.yaml"]
+		defer func() { plugin["checks/nodepools.yaml"] = pack }()
+		plugin["checks/nodepools.yaml"] = strings.Replace(pack, "k8s:karpenter.sh/nodepools", target, 1)
+		return silent(check(t, plugincheck.Options{Dir: write(t, plugin), Quick: true}))
+	}
+	require.Empty(t, warned("k8s:acme.io/things"))
+	require.Empty(t, warned(`"k8s:acme.io/*"`))
+	require.Len(t, warned("k8s:acme.io/"), 1)
+
+	// A target without a provider is the pack's fault, and said as that alone.
+	unnamed := strings.Replace(plugin["checks/nodepools.yaml"], "      provider: kubernetes\n", "", 1)
+	plugin["checks/nodepools.yaml"] = unnamed
+	report = check(t, plugincheck.Options{Dir: write(t, plugin), Quick: true})
+	require.Empty(t, silent(report), report.Findings)
+	require.NotEmpty(t, report.Findings)
 }
 
 func TestWhatIsNotOneMistakeOfTheSameThingIsNotNamed(t *testing.T) {

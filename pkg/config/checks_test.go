@@ -160,17 +160,38 @@ func TestCheckPackPathBounds(t *testing.T) {
 	require.Len(t, meta.Checks.Packs, config.MaxCheckPacks)
 }
 
-func TestChecksManifestRejectsDataOnlyConnectionConsumer(t *testing.T) {
+func TestChecksManifestHoldsADataOnlyConnectionConsumer(t *testing.T) {
 	for _, declaration := range []string{
 		"capabilities: [checks]\n",
 		"capabilities: [visuals, checks, themes]\n" + checkThemes,
 	} {
 		input := "id: acme-widgets\n" + declaration + checkPacks + checkConnections
 		var loaded, decoded config.PluginMeta
-		require.ErrorContains(t, loaded.Load(strings.NewReader(input)), "cannot declare requires.connections")
+		require.ErrorContains(t, loaded.Load(strings.NewReader(input)), "need min_ide_version")
 		require.NoError(t, yaml.Unmarshal([]byte(input), &decoded))
-		require.ErrorContains(t, decoded.Validate(), "cannot declare requires.connections")
+		require.ErrorContains(t, decoded.Validate(), "need min_ide_version")
 	}
+}
+
+// A data-only plugin has no process that could change anything: its checks ask to read, of an app that runs them.
+func TestDataOnlyChecksRequireToReadOnlyOfANamedRelease(t *testing.T) {
+	const release = "min_ide_version: \"0.37.0\"\n"
+	load := func(capabilities, version, operations string) error {
+		input := "id: acme-widgets\n" + capabilities + version + checkPacks +
+			strings.Replace(checkConnections, "[get]", operations, 1)
+		var meta config.PluginMeta
+		return meta.Load(strings.NewReader(input))
+	}
+	const checks = "capabilities: [checks]\n"
+	require.NoError(t, load(checks, release, "[catalog, get, enumerate]"))
+	require.NoError(t, load(checks, "min_ide_version: \"1.0.0\"\n", "[enumerate]"))
+	require.ErrorContains(t, load(checks, release, "[enumerate, update]"), "to read only")
+	var granted config.PluginMeta
+	require.ErrorContains(t, granted.Load(strings.NewReader("id: acme-widgets\n"+checks+release+checkPacks+
+		"requires:\n  connections:\n    - plugin: owner\n      grants:\n"+
+		"        - {operations: [enumerate], resource_types: [widgets]}\n"+
+		"        - {operations: [update], resource_types: [widgets]}\n")), "to read only")
+	require.ErrorContains(t, load(checks, "min_ide_version: \"0.36.9\"\n", "[enumerate]"), "need min_ide_version")
 }
 
 func TestChecksManifestReload(t *testing.T) {
@@ -242,7 +263,7 @@ state_isolation: {sdk_revision: new}
 		"checks.packs must be a list of paths")
 	require.Equal(t, want, meta)
 	require.ErrorContains(t, meta.Load(strings.NewReader("id: example\n"+replacement+"capabilities: [checks]\n")),
-		"data-only checks cannot declare requires.connections")
+		"data-only checks that require connections need min_ide_version")
 	require.Equal(t, want, meta)
 
 	require.NoError(t, meta.Load(strings.NewReader("id: example\ncapabilities: [resource]\n")))
