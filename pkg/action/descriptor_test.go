@@ -162,7 +162,8 @@ func TestValidateConfirmation(t *testing.T) {
 // The host fills {name} with what the person chose: one object by its name, more by their number.
 func TestAPlannedActionNamesWhatWasChosen(t *testing.T) {
 	d := action.Descriptor{
-		ID: "protect", Label: "Protect", Description: "Protects.", Scope: action.ScopeConnection, Effect: action.EffectWrite, ConnectionOwner: "kubernetes",
+		ID: "protect", Label: "Protect", Description: "Protects.",
+		Scope: action.ScopeConnection, Effect: action.EffectWrite, ConnectionOwner: "kubernetes",
 		Confirmation: &action.Confirmation{Title: "Protect {name}?", Message: "{name} stays.", Label: "Protect"},
 	}
 	require.ErrorContains(t, action.Validate(d), "names a target", "an action on a connection has no object to name")
