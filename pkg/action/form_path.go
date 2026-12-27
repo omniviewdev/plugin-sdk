@@ -18,6 +18,11 @@ func (b *schemaBudget) formPath(p SchemaProperty, depth int) error {
 	default:
 		return errors.New("only a string, number, integer or boolean property names a path")
 	}
+	// A default is what a run is given for a parameter that is not sent, and one with a path that is left alone is not
+	// sent: the run would write the default over the value that the person saw standing.
+	if p.Default != nil {
+		return errors.New("a property that names a path has no default")
+	}
 	if len(p.Path) > MaxFormPathBytes || len(p.Path) < 2 || p.Path[0] != '/' || !plainPreviewText(p.Path) {
 		return errors.New("schema path must be a JSON Pointer below the root, in plain text")
 	}
