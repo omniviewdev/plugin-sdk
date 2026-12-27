@@ -22,6 +22,9 @@ type Options struct {
 	Quick bool
 	// Publish makes an error of what would keep the plugin from being published well.
 	Publish bool
+	// Owners are plugins that this one requires connections of, each a folder that holds plugin.yaml or the file
+	// itself. A pair that the manifest asks and an owner does not export is a warning.
+	Owners []string
 	// Output, when set, receives what the programs write.
 	Output io.Writer
 	// Timeout is how long one program has; zero is ten minutes.
@@ -235,14 +238,18 @@ func asks(meta config.PluginMeta) Asks {
 	if meta.Requires == nil {
 		return out
 	}
+	// An entry for each grant: the operations of one are never said of the types of another.
 	for _, r := range meta.Requires.Connections {
-		operations := []string{}
-		for _, operation := range r.Operations {
-			operations = append(operations, oneLine(operation))
+		for _, grant := range r.AsGrants() {
+			operations := []string{}
+			for _, operation := range grant.Operations {
+				operations = append(operations, oneLine(operation))
+			}
+			out.Connections = append(out.Connections, Connection{
+				Plugin: oneLine(r.Plugin), Operations: operations, ResourceTypes: len(grant.ResourceTypes),
+				Optional: r.Optional,
+			})
 		}
-		out.Connections = append(out.Connections, Connection{
-			Plugin: oneLine(r.Plugin), Operations: operations, ResourceTypes: len(r.ResourceTypes), Optional: r.Optional,
-		})
 	}
 	return out
 }

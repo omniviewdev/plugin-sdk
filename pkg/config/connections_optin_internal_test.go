@@ -14,11 +14,12 @@ func TestEveryTypeIsLentOnlyByAHostThatOptsIn(t *testing.T) {
 	require.NoError(t, owner.Validate(), "the owner loads either way")
 	secrets := requiring([]string{"get"}, "flux/x", "k8s:/secrets")
 
-	_, err := GrantConnections(secrets, owner)
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "resource type 1")
+	grant, err := GrantConnections(secrets, owner)
+	require.NoError(t, err)
+	assert.False(t, grant.Allows("get", "k8s:/secrets"))
+	assert.Equal(t, []ConnectionPair{{Operation: "get", ResourceType: "k8s:/secrets"}}, grant.Missing())
 
-	grant, err := GrantConnections(requiring([]string{"get", "update"}, "flux/x"), owner)
+	grant, err = GrantConnections(requiring([]string{"get", "update"}, "flux/x"), owner)
 	require.NoError(t, err, "a named group is lent as before")
 	assert.True(t, grant.Allows("update", "flux/x"))
 

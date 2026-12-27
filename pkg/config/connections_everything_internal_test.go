@@ -48,8 +48,10 @@ func TestEveryTypeNeverCarriesUpdate(t *testing.T) {
 	assert.True(t, grant.Allows("update", "flux/source/git"))
 	_, err = GrantConnections(requiring([]string{"update"}, "k8s:/pods"), mixed, LendEveryType())
 	require.Error(t, err)
-	_, err = GrantConnections(requiring([]string{"update"}, "flux/*"), mixed, LendEveryType())
-	require.Error(t, err, "wider than the named group")
+	grant, err = GrantConnections(requiring([]string{"update"}, "flux/*"), mixed, LendEveryType())
+	require.NoError(t, err)
+	assert.True(t, grant.Allows("update", "flux/source/git"))
+	assert.False(t, grant.Allows("update", "flux/helm/release"), "wider than the named group")
 }
 
 // namedByExport reports whether a pattern of the export other than "*" holds the type.
@@ -98,23 +100,13 @@ func TestNamedGroupsGrantWhatTheyDid(t *testing.T) {
 	assert.False(t, grant.Allows("get", "k8s:helm.toolkit.fluxcd.io/"))
 }
 
-func TestARefusedGrantSaysWhereAndNotWhat(t *testing.T) {
-	owner := exporting([]string{"get"}, "a/*")
-
-	_, err := GrantConnections(requiring([]string{"get"}, "a/b", "canary/x"), owner)
+func TestARefusedGrantSaysNothingOfTheManifests(t *testing.T) {
+	_, err := GrantConnections(requiring([]string{"get"}, "canary/x"), exporting([]string{"get"}, "a/*"))
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "resource type 1")
-	assert.Contains(t, err.Error(), "operation 0")
 	assert.NotContains(t, err.Error(), "canary")
 
-	_, err = GrantConnections(requiring([]string{"get", "update"}, "a/b"), owner)
+	_, err = GrantConnections(requiring([]string{"update"}, "canary/x"), exporting([]string{"get"}, "a/*", "canary/x"))
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "operation 1")
-
-	narrow := exporting([]string{"get", "update"}, "*", "a/*")
-	_, err = GrantConnections(requiring([]string{"get", "update"}, "a/b", "canary/x"), narrow, LendEveryType())
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "resource type 1 of the requirement is not exported for update")
 	assert.NotContains(t, err.Error(), "canary")
 }
 

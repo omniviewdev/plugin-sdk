@@ -1,12 +1,12 @@
 {
   "id": "sdk/manifest@1",
   "native": "ManifestMajor",
-  "revision": 2,
+  "revision": 3,
   "kind": [
     "schema"
   ],
   "direction": "produced",
-  "digest": "sha256:9eaa3d346717c1a63ccb11208548901aeebadfe0f6c44b10c060eb0861738785",
+  "digest": "sha256:383d30e5c1aa7e46026abc20f1008beb8b3a3cbf3bd55035213e986ffa80a644",
   "items": [
     {
       "key": "key:accent",
@@ -143,6 +143,18 @@
     {
       "key": "key:requires.connections",
       "since": 0
+    },
+    {
+      "key": "key:requires.connections[].grants",
+      "since": 3
+    },
+    {
+      "key": "key:requires.connections[].grants[].operations",
+      "since": 3
+    },
+    {
+      "key": "key:requires.connections[].grants[].resource_types",
+      "since": 3
     },
     {
       "key": "key:requires.connections[].operations",
