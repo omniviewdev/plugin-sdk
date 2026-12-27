@@ -13,8 +13,8 @@ import (
 //
 // A host that predates a member of a connection refuses a connection that has it: it decodes a connection strictly,
 // and a list that it refuses is every connection of the plugin. A plugin therefore sends the keys, the sign-in, the
-// former ids, the Target and the unprompted sign-in of a connection only on calls that announce the trait of each, on every path that carries
-// a connection:
+// former ids, the Target and the unprompted sign-in of a connection only on calls that announce the trait of each, on
+// every path that carries a connection:
 // the lifecycle calls (a connection, a list of them, the status of one), and the ancillary calls that list, update or
 // watch connections. What it does not send, it does not rewrite: the plugin's own connections keep what they hold.
 
@@ -81,7 +81,8 @@ func (m connectionMembers) trim(c *types.Connection) {
 // itself, and neither the sign-ins, the former ids nor the Target, which a host never writes.
 func forPlugin() connectionMembers {
 	return connectionMembers{
-		keys: true, signIn: false, formerIDs: false, target: false, unprompted: false, kinds: linkKinds{every: true, later: ""},
+		keys: true, signIn: false, formerIDs: false, target: false, unprompted: false,
+		kinds: linkKinds{every: true, later: ""},
 	}
 }
 

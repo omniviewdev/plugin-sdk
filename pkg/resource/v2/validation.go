@@ -260,7 +260,8 @@ func validateConfiguredKeys(connection reflect.Value) error {
 
 // validateUnpromptedSignIn admits no sign-in, or a key of bounded visible ASCII. The error holds none of it.
 func validateUnpromptedSignIn(key string) error {
-	if len(key) > types.MaxUnpromptedSignInBytes || strings.ContainsFunc(key, func(r rune) bool { return r < '!' || r > '~' }) {
+	unseen := func(r rune) bool { return r < '!' || r > '~' }
+	if len(key) > types.MaxUnpromptedSignInBytes || strings.ContainsFunc(key, unseen) {
 		return invalid("the sign-in key of a connection is too long or not visible ASCII")
 	}
 	return nil

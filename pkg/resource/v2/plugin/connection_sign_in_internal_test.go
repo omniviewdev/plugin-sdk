@@ -18,11 +18,15 @@ func TestAnUnpromptedSignInReachesOnlyAHostThatAnnouncedIt(t *testing.T) {
 	t.Parallel()
 
 	held := []types.Connection{{ID: "a", Name: "a", UnpromptedSignIn: "sha256:one"}}
-	for name, announced := range map[string]bool{"connectionUnpromptedSignIn": true, "connectionSignIn,connectionTarget": false} {
+	for name, announced := range map[string]bool{
+		"connectionUnpromptedSignIn": true, "connectionSignIn,connectionTarget": false,
+	} {
 		ctx := metadata.NewIncomingContext(context.Background(), metadata.Pairs(featureExtensionsMetadata, name))
 		sent, err := connectionForHost(ctx, held)
-		assert.NoError(t, err)
-		assert.Equal(t, announced, sent.([]types.Connection)[0].UnpromptedSignIn != "", name)
+		require.NoError(t, err)
+		list, ok := sent.([]types.Connection)
+		require.True(t, ok, name)
+		assert.Equal(t, announced, list[0].UnpromptedSignIn != "", name)
 	}
 	assert.Equal(t, "sha256:one", held[0].UnpromptedSignIn, "the plugin keeps what it holds")
 	assert.Contains(t, resourcev2.KnownFeatures(), resourcev2.FeatureConnectionUnpromptedSignIn)

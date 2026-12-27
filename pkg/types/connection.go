@@ -164,8 +164,8 @@ type Connection struct {
 	// at all: which connections use one sign-in, as an opaque key of at most [MaxUnpromptedSignInBytes] bytes of
 	// visible ASCII, and that a start of this connection with it asks nobody, in everything the start does: no browser,
 	// no program or dialog that prompts, no code to type, no security key to touch, no fingerprint, no keychain or
-	// password manager to unlock. A host compares the value only between connections of one plugin. It may then start a connection that was refused for that sign-in once another one
-	// with the same key is proven good. Empty says neither.
+	// password manager to unlock. A host compares the value only between connections of one plugin. It may then start a
+	// connection that was refused for that sign-in once another one with the same key is proven good. Empty says neither.
 	//
 	// State it only where both are certain from the configuration, read without a call to the target and without
 	// running the login. Where a login program could prompt under any condition, leave it empty. Equal keys mean one
