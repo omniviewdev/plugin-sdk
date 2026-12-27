@@ -3,6 +3,40 @@
 The contract changes of each release of the SDK, from the snapshots of its surfaces (pkg/contract/snapshots).
 Written by hack/release.sh; do not edit a section by hand.
 
+## v0.83.0 - 2026-12-27
+
+### Contract changes
+
+- `sdk/activity@1`: revision 7 → 8, 3 items added
+- `sdk/resource@5`: revision 24 → 25, 24 items added
+
+## Notes for plugin authors: v0.83.0
+
+No surface major moved, and nothing has to change in a plugin.
+
+### Actions on what a person chose
+
+A connection action with a `ConnectionOwner` may declare `Accepts`: the person chooses 1 to 64 objects of the owner's,
+the plugin's `PlanAction` answers what it would change, the person says yes to that list, and the host writes exactly it.
+The planner cannot write. Only a host that announces `FeatureActionPlan` is offered such an action; an older one never
+runs it. See [planned actions](docs/resource-v2-api.md). (#357)
+
+### A new plugin's test checks its words
+
+The `entry.test.ts` that `ov plugin new` writes fails on a label or title of more than four words, or a tip of more than
+three, and says where (`wordyLabels` of the runtime's testing entry). A plugin that exists can add the same call. (#355)
+
+### A plugin run outside the app says why it ends
+
+With no installed `plugin.yaml`, `NewPlugin` no longer panics with a stack: it says what is missing and where it is
+looked for, and ends with status 1. A test that recovered that panic cannot any more. (#355)
+
+### Also
+
+- `ov plugin verify --host`: a folder whose `dist/contract` cannot be looked into is an error, never a pass. (#355)
+- A custom `OutputSink` must not remove a source from inside the event of that source's start on the same goroutine:
+  the update never returns. Do it from a new goroutine.
+
 ## v0.82.0 - 2026-12-27
 
 ### Contract changes
