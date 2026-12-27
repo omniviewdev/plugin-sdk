@@ -7,3 +7,10 @@ description: A backend with one list of notes.
 capabilities:
   - resource
   - ui
+# To lend a type to other plugins, add `exports`. `update` lets them write it by a plan, and an action named in
+# `actions` can be suggested by their checks. See docs/connections.md of the plugin SDK before you name one.
+# exports:
+#   connections:
+#     operations: [catalog, get, enumerate, update]
+#     resource_types: ["<provider>:<type>"]
+#     actions: [archive]

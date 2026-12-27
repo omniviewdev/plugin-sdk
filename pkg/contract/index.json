@@ -2933,12 +2933,12 @@
     {
       "id": "sdk/manifest@1",
       "native": "ManifestMajor",
-      "revision": 5,
+      "revision": 6,
       "kind": [
         "schema"
       ],
       "direction": "produced",
-      "digest": "sha256:d09cc59d8dea34774288d693cc62dfd58b4dd0da0e1e50f6fae474550b7afef2",
+      "digest": "sha256:ea9853a4b301c38b43bd15517fd1559330790ce824e4407118509474af64d3f6",
       "items": [
         {
           "key": "key:accent",
@@ -3019,6 +3019,10 @@
         {
           "key": "key:exports.connections",
           "since": 0
+        },
+        {
+          "key": "key:exports.connections.actions",
+          "since": 6
         },
         {
           "key": "key:exports.connections.grants",
