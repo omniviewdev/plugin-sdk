@@ -434,9 +434,9 @@ func ValidateFeatures(f FeatureSet) error {
 
 // DetectFeatures derives real optional interfaces unless a configurable provider
 // explicitly reports which of its transport traits are installed. A declared
-// SchemaResolver, ScopeValuesWatch, ActionPreview, MutationDryRun (DryRunMutator) or MutationPatch
-// (PatchMutator) trait whose interface the provider does not implement is withdrawn, and the provider's own
-// trait list is never rewritten.
+// SchemaResolver, ScopeValuesWatch, ActionPreview, ActionPlan (ActionPlanner), MutationDryRun (DryRunMutator) or
+// MutationPatch (PatchMutator) trait whose interface the provider does not implement is withdrawn, and the provider's
+// own trait list is never rewritten.
 func DetectFeatures(ctx context.Context, p Provider) (FeatureSet, error) {
 	if explicit, ok := p.(FeatureNegotiator); ok {
 		f, err := explicit.Features(ctx)
@@ -464,6 +464,9 @@ func DetectFeatures(ctx context.Context, p Provider) (FeatureSet, error) {
 		}
 		if _, installed := p.(PatchMutator); !installed {
 			f = withoutTrait(f, FeatureMutationPatch)
+		}
+		if _, installed := p.(ActionPlanner); !installed {
+			f = withoutTrait(f, FeatureActionPlan)
 		}
 		return f, nil
 	}

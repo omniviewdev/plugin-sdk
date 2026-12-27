@@ -324,7 +324,7 @@ func (c *Controller[T]) planAction(
 		return ActionPlan{}, err
 	}
 	if _, err = ToProtoActionPlan(plan); err == nil {
-		err = skippedAreChosen(plan.Skipped, request.Chosen)
+		err = CheckActionPlanSkips(plan.Skipped, request.Chosen)
 	}
 	if err != nil {
 		return ActionPlan{}, &ResourceOperationError{Code: errorCodeInternal, Message: invalidPlan, Err: err}
@@ -332,20 +332,27 @@ func (c *Controller[T]) planAction(
 	return plan, nil
 }
 
-// skippedAreChosen refuses a plan that says it leaves out what nobody chose.
-func skippedAreChosen(skipped []PlanSkip, chosen []ResourceReference) error {
+// CheckActionPlanSkips refuses a plan that says it leaves out what nobody chose: a skipped object is a chosen one, at
+// its address and incarnation.
+func CheckActionPlanSkips(skipped []PlanSkip, chosen []ResourceReference) error {
 	if len(skipped) == 0 {
 		return nil
 	}
-	keys := objectsOnce{}
+	incarnations := make(map[string]string, len(chosen))
 	for _, reference := range chosen {
-		if err := keys.add(reference); err != nil {
-			return err
+		key, err := AddressKey(reference.Address)
+		if err != nil || reference.Incarnation == nil {
+			return invalid("a chosen object is named with its incarnation")
 		}
+		incarnations[key] = *reference.Incarnation
 	}
 	for _, skip := range skipped {
 		key, err := AddressKey(skip.Reference.Address)
-		if err != nil || !keys[key] {
+		if err != nil {
+			return err
+		}
+		incarnation, picked := incarnations[key]
+		if !picked || skip.Reference.Incarnation == nil || *skip.Reference.Incarnation != incarnation {
 			return invalid("a plan skips only chosen objects")
 		}
 	}
