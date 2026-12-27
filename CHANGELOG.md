@@ -3,6 +3,55 @@
 The contract changes of each release of the SDK, from the snapshots of its surfaces (pkg/contract/snapshots).
 Written by hack/release.sh; do not edit a section by hand.
 
+## v0.82.0 - 2026-12-27
+
+### Contract changes
+
+- `sdk/manifest@1`: revision 3 → 4, 3 items added
+
+## Notes for plugin authors: v0.82.0
+
+No surface major moved, and nothing has to change in a plugin.
+
+### `ov plugin check` compares with a release of Omniview
+
+- `--app <version|tag>` (repeatable), on `check` and `verify`, answers "does it run in that build?" from the contract in
+  its `@omniviewdev/runtime` package, which `ov` gets with `npm pack`. An app older than `min_ide_version` is named
+  (`app.too-old`). A build that nothing is known of (not published, no network, a release up to 0.36.0) is never a pass:
+  exit status 5. (#348)
+- **Changed:** without `--app`, the SDK items that a plugin uses are now compared with the installed runtime where its
+  package lists them, so a plugin built with a newer item than that app has gets an error. (#348)
+
+`ov plugin check --source-maps` packs the source maps of your build, for a plugin that publishes its source on purpose,
+as `ov plugin pack --source-maps` does. (#352)
+
+- `ov plugin verify --host <folder>` (and `pack`) now works without `--host-sdk` when the folder is an installed
+  `@omniviewdev/runtime` package, which holds the app's index and the SDK's: no Go module cache and no connection. A
+  folder that does not hold the SDK is never a verdict: exit status 5. (#353)
+
+### `ov plugin check` names the mistakes that say nothing
+
+A wrong type, plugin name, label or action id passed the type check and the build, and the offer never showed. New
+rules (#349):
+
+- `types.near`: two types, groups, plugin names or label keys one letter apart.
+- `action.unknown`, `action.parameter`: an item with `fill`, against the actions that the backend declares. The backend
+  must be built with this SDK to list them; an older binary shows `not compared: actions`.
+- `offers.same-label`: two tabs, items, panels or columns at one point with one name, on types that overlap.
+- `check.not-run`: a check of a type of a required plugin, which never runs.
+
+### An export may lend further types for less
+
+`exports.connections` takes `grants`, as a requirement does: an operation of one grant never reaches a type of another.
+`operations` with `resource_types` may stand beside `grants` and are the first grant. Omniview 0.36.0 lends that first
+block only; a preview build with SDK v0.81 refuses a manifest with `grants`, and an app without this manifest revision
+refuses a packed plugin that uses them. In Go, `ConnectionExport.Operations` and `ResourceTypes` may be empty: read what
+is lent with `Pairs`. (#350)
+
+### Logs
+
+- A log source that an options update disables is now always reported as removed, before the session ends. (#351)
+
 ## v0.81.1 - 2026-12-27
 
 ### Contract changes
