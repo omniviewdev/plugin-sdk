@@ -1279,6 +1279,10 @@ field. No code of the plugin runs, so the form opens while the plugin sleeps.
   none of an action that accepts nothing.
 - A host shows a value only where it can read one: with several objects chosen, only where all of them
   agree. Where it cannot read, or a value is withheld, it says that it does not know. It never guesses.
+- A value of another type is shown as text where the parameter's type can hold it so: the number `1000` in
+  a string parameter. Otherwise it is not known.
+- A field that the person left alone is not sent, whatever it showed. **A planner reads a parameter that it
+  is not sent as "leave it as it is", never as "remove it"**: the person may not have seen what stands.
 - A path is one place. It cannot say "the entry that your plan would change", such as the budget without a
   schedule among several: name a place only where the plan writes that very place, or accept that the
   form shows what stands there and no more.
