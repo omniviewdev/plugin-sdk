@@ -222,7 +222,7 @@ A server URL with a user in it gives an empty `Target` (unknown), because `http.
 
 ## Tell one client from another
 
-The answers of `StartConnection`, `CheckConnection` and `GetConnectionStatus` name their client in `types.ConnectionStatus.ClientID`. A host compares it with the ID it holds for the connection: equal is the client it knows, different is another one, and empty says nothing. After a start whose answer was lost, `GetConnectionStatus` asks without starting.
+The answers of `StartConnection`, `CheckConnection` and `GetConnectionStatus` name their client in `types.ConnectionStatus.ClientID`. A host compares it with the ID it holds for the connection: equal is the client it knows, different is another one, and empty says nothing. After a start whose answer was lost, `GetConnectionStatus` asks without starting. IDs have no order: an answer to a call made before the latest start says nothing about which client is newer, so ask again.
 
 - The SDK's controller sets it, to a random ID for each client that it makes: none while the client is being made or when its start failed, and the same when only the name of the connection changes. A provider that implements `ConnectionLifecycle` itself sets its own: 1 to 64 of `[A-Za-z0-9._-]`, new for each client, and never derived from a credential.
 - The SDK sends it only to a host that announced `FeatureConnectionClientID`.
