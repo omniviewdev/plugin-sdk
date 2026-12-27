@@ -27,6 +27,13 @@ type Issue struct {
 	More int `json:"more,omitempty"`
 }
 
+// ValueFreeProblem gives the line and the sentence to a report that quotes only problems which hold nothing that a
+// file chose, but what Issue says it may (see contract.DataFileInvalid). The place is given by Place.
+func (i Issue) ValueFreeProblem() (string, int, string) { return "", i.Line, i.Message }
+
+// Place gives the pointer to the place in the file and what to write there.
+func (i Issue) Place() (string, string) { return i.Path, i.Hint }
+
 // String writes the issue as file:line: path: message. Fix: hint.
 func (i Issue) String() string {
 	var out strings.Builder

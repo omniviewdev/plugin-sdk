@@ -55,6 +55,11 @@ const (
 	// value, and a host refuses a reported capability that it does not know. The
 	// host is upgraded first.
 	Signals Capability = "signals"
+	// Views ships view files (plugin.yaml views.files): the Overview of a type, written as data. It requires neither a
+	// backend process nor frontend components. Omniview 0.36 installs a plugin that declares it and shows nothing of
+	// it; a later app without this name refuses the plugin's manifest. A plugin states min_ide_version all the same,
+	// which a marketplace listing goes by.
+	Views Capability = "views"
 )
 
 // row is one capability: its name and the one kind it belongs to. A capability
@@ -68,7 +73,7 @@ type row struct {
 
 // table is the list. Its order is the order of Names. A function returns the
 // array by value, so no package variable holds it.
-func table() [14]row {
+func table() [15]row {
 	return [...]row{
 		{name: Resource, backend: true},
 		{name: Exec, backend: true},
@@ -83,6 +88,7 @@ func table() [14]row {
 		{name: Themes, data: true},
 		{name: Checks, data: true},
 		{name: Agent, data: true},
+		{name: Views, data: true},
 		{name: Signals, backend: true},
 	}
 }

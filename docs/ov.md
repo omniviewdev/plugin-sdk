@@ -179,7 +179,7 @@ An archive may be 1 GiB, compressed and not, and hold 16,384 entries of regular 
 
 ## Check a view
 
-A view file is the Overview of one type of object, written as data in YAML: no code, no Node, no backend. `ov view check` says whether a file holds to the format, and what a sample object has at each of its paths. No Omniview release reads view files yet, and `plugin.yaml` cannot name them yet.
+A view file is the Overview of one type of object, written as data in YAML: no code, no Node, no backend. `ov view check` says whether a file holds to the format, and what a sample object has at each of its paths. A plugin [names its view files in `plugin.yaml`](capabilities.md#the-views-capability). No Omniview release reads view files yet.
 
 ```yaml
 # yaml-language-server: $schema=view.schema.json
@@ -239,6 +239,8 @@ What no rule hides is printed. A value is hidden when its name, or a name beside
 ### The type
 
 `type` is one exact type: the `Type` that the plugin of `provider` declares in its catalog, such as `k8s:karpenter.sh/nodepools` or `elbv2::v1::LoadBalancer`. A catalog sets no form for it, so any text of at most 256 bytes with no space and no `*` is taken.
+
+Leave `provider` out for a type of your own plugin: `ov plugin pack --id` does not rewrite it.
 
 The check is offline and cannot tell whether there is such a type, so it warns: `Not checked: the type`. The warning says so too where a type is not written as most catalogs write one, as `namespace:name` or a plain word. A warning fails nothing. There is none where `--object` gives a sample whose `apiVersion` and `kind` are those of a type written `<namespace>:<group>/<plural>`.
 

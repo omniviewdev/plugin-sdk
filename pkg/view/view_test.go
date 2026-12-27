@@ -208,14 +208,14 @@ func TestCheckHoldsTheLimitsOfAPluginsFiles(t *testing.T) {
 		return files
 	}
 	check := func(files []view.File) []view.Issue {
-		_, issues := view.Check(files)
+		_, issues := view.Check("", files)
 		return issues
 	}
 	assert.Empty(t, check(many(view.MaxViews, 0)))
 	over := many(view.MaxViews+1, 0)
 	// The seventeenth file is named and not read: what is wrong in it is not looked for.
 	over[view.MaxViews].Data = []byte("not: a view")
-	results, issues := view.Check(over)
+	results, issues := view.Check("", over)
 	require.Len(t, issues, 1)
 	assert.Equal(t, "v16.yaml", issues[0].File)
 	assert.Contains(t, issues[0].Message, "at most 16 view files: this one is not read")
@@ -225,13 +225,13 @@ func TestCheckHoldsTheLimitsOfAPluginsFiles(t *testing.T) {
 
 	four := many(4, view.MaxFileBytes)
 	assert.Empty(t, check(four), "256 KiB together")
-	results, issues = view.Check(append(four, file("v4.yaml", "k8s:/t4", 0)))
+	results, issues = view.Check("", append(four, file("v4.yaml", "k8s:/t4", 0)))
 	require.Len(t, issues, 1)
 	assert.Equal(t, "v4.yaml", issues[0].File)
 	assert.False(t, results[4].OK)
 	assert.Empty(t, results[4].View.Sections)
 
-	results, issues = view.Check([]view.File{file("a.yaml", "k8s:/a", 0), file("b.yaml", "k8s:/a", 0)})
+	results, issues = view.Check("", []view.File{file("a.yaml", "k8s:/a", 0), file("b.yaml", "k8s:/a", 0)})
 	require.Len(t, results, 2)
 	assert.True(t, results[0].OK)
 	assert.False(t, results[1].OK)
@@ -268,7 +268,7 @@ func TestCheckNamesTheFilesThatItCouldNotList(t *testing.T) {
 		return "      - {id: a" + strconv.Itoa(i) + ", label: A, value: a}\n"
 	})))
 	good := minimal(fields("a"))
-	results, issues := view.Check([]view.File{
+	results, issues := view.Check("", []view.File{
 		{Name: "a.yaml", Data: []byte(bad)},
 		{Name: "b.yaml", Data: []byte("format: omniview.view/v1\nkind: detail\ntype: k8s:/b\n")},
 		{Name: "c.yaml", Data: []byte(strings.Replace(good, "acme::v1::Widget", "k8s:/c", 1))},

@@ -322,7 +322,7 @@ func populatedManifest() config.PluginMeta {
 		Author:        &config.PluginAuthor{Name: "Ada", Email: "ada@acme.test", URL: "https://acme.test/ada"},
 		Maintainers:   []config.PluginMaintainer{{Name: "Bo", Email: "bo@acme.test"}},
 		Tags:          []string{"widgets"},
-		Capabilities:  []string{"resource", "ui", "themes", "visuals", "checks", "agent"},
+		Capabilities:  []string{"resource", "ui", "themes", "visuals", "checks", "agent", "views"},
 		Accent: config.PluginTheme{Colors: config.PluginThemeColors{
 			Primary: "#111111", Secondary: "#222222", Tertiary: "#333333",
 		}},
@@ -338,6 +338,7 @@ func populatedManifest() config.PluginMeta {
 		}}},
 		Visuals: &config.VisualsSpec{Packs: []string{"visuals/core.yaml"}},
 		Checks:  &config.ChecksSpec{Packs: []string{"checks/core.yaml"}},
+		Views:   &config.ViewsSpec{Files: []string{"views/widget.yaml"}},
 		Themes:  &config.ThemesSpec{Families: []string{"themes/acme.theme.json"}},
 		Agent: &config.AgentSpec{
 			Instructions: "agent/instructions.md",

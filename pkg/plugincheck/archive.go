@@ -54,7 +54,7 @@ func (c *checker) checkArchive(ctx context.Context) outcome {
 		return couldNot(unfinished.Why)
 	case errors.As(err, &refused):
 		for _, f := range refused.Findings {
-			c.fail(StageArchive, f.Rule, f.File, f.Line, f.Message)
+			c.forward(StageArchive, contract.SeverityError, f)
 		}
 		return ran
 	case errors.As(err, &program):
@@ -89,7 +89,7 @@ func (c *checker) verify(ctx context.Context, archive string) error {
 	for _, f := range report.Findings {
 		// The comparison with an app is the contract stage.
 		if f.Rule != contract.RuleNoHost {
-			c.report(StageArchive, f.Rule, f.Severity, f.File, f.Line, f.Message)
+			c.forward(StageArchive, f.Severity, f)
 		}
 	}
 	facts, unpacked, err := readArchive(archive)

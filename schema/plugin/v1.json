@@ -131,6 +131,7 @@
           "themes",
           "checks",
           "agent",
+          "views",
           "signals"
         ]
       }
@@ -149,6 +150,9 @@
     },
     "checks": {
       "$ref": "#/$defs/ChecksSpec"
+    },
+    "views": {
+      "$ref": "#/$defs/ViewsSpec"
     },
     "themes": {
       "$ref": "#/$defs/ThemesSpec"
@@ -891,6 +895,29 @@
           ],
           "items": {
             "$ref": "#/$defs/UIEventSpec"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "ViewsSpec": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "files": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
           }
         }
       },

@@ -8,6 +8,7 @@ import (
 	"io"
 	"reflect"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -53,6 +54,9 @@ type PluginMeta struct {
 	Visuals *VisualsSpec `json:"visuals,omitempty" yaml:"visuals,omitempty"`
 	// Checks lists declarative check packs evaluated by the host.
 	Checks *ChecksSpec `json:"checks,omitempty" yaml:"checks,omitempty"`
+	// Views lists the view files the plugin ships: the Overview of a type, written as data. It needs the views
+	// capability, and the capability needs it.
+	Views *ViewsSpec `json:"views,omitempty" yaml:"views,omitempty"`
 	// Themes lists declarative appearance theme families, separate from Accent branding.
 	Themes *ThemesSpec `json:"themes,omitempty" yaml:"themes,omitempty"`
 	// Agent lists the instructions, prompts and skills the plugin ships for
@@ -118,7 +122,11 @@ func (m *PluginMeta) validateDataDeclarationsAt() (string, error) {
 	if err := m.Agent.validate(hasAgent, m.ID); err != nil {
 		return "agent", err
 	}
-	if !hasThemes && !hasChecks && !hasAgent {
+	hasViews := m.hasCapability(capability.Views)
+	if err := m.Views.validate(hasViews); err != nil {
+		return "views", err
+	}
+	if !hasThemes && !hasChecks && !hasAgent && !hasViews {
 		return "", nil
 	}
 
@@ -128,6 +136,8 @@ func (m *PluginMeta) validateDataDeclarationsAt() (string, error) {
 			return pathRequiresConnections, errors.New("data-only themes cannot declare requires.connections")
 		case hasChecks:
 			return pathRequiresConnections, errors.New("data-only checks cannot declare requires.connections")
+		case hasViews:
+			return pathRequiresConnections, errors.New("data-only views cannot declare requires.connections")
 		default:
 			return pathRequiresConnections, errors.New("data-only agent cannot declare requires.connections")
 		}
@@ -283,6 +293,10 @@ func checkDeclarationShapes(node *yaml.Node) error {
 			if value.Kind != yaml.MappingNode {
 				return errors.New("checks must contain only a packs list")
 			}
+		case "views":
+			if value.Kind != yaml.MappingNode {
+				return errViewsShape
+			}
 		case "agent":
 			if err := checkAgentShape(value); err != nil {
 				return err
@@ -387,7 +401,7 @@ func (m *PluginMeta) decodeManifest(node *yaml.Node) error {
 	}
 	type plain PluginMeta
 	next := plain(*m)
-	next.Capabilities, next.Checks, next.Themes, next.Roles, next.Agent = nil, nil, nil, nil, nil
+	next.Capabilities, next.Checks, next.Themes, next.Roles, next.Agent, next.Views = nil, nil, nil, nil, nil, nil
 	// yaml.v3 replaces slices but fills existing mappings in place. Keep their
 	// defaults without writing through to m before decoding and Load validation succeed.
 	next.Author = copyYAMLMapping(m.Author)
@@ -430,6 +444,7 @@ func (m *PluginMeta) UnmarshalJSON(data []byte) error {
 		Theme     json.RawMessage              `json:"theme"`
 		Checks    checksJSONField              `json:"checks,case:strict"`
 		Agent     agentJSONField               `json:"agent"`
+		Views     viewsJSONField               `json:"views,case:strict"`
 		Telemetry telemetryJSONField           `json:"telemetry,case:strict"`
 		Themes    themeJSONField[*ThemesSpec]  `json:"themes"`
 		Roles     themeJSONField[[]PluginRole] `json:"roles"`
@@ -441,7 +456,7 @@ func (m *PluginMeta) UnmarshalJSON(data []byte) error {
 		return errors.New(retiredKeys["theme"].sentence)
 	}
 	next.Checks, next.Themes, next.Roles = wire.Checks.value, wire.Themes.value, wire.Roles.value
-	next.Agent = wire.Agent.value
+	next.Agent, next.Views = wire.Agent.value, wire.Views.value
 	if wire.Telemetry.seen {
 		next.Telemetry = wire.Telemetry.value
 	}
@@ -508,8 +523,9 @@ func (m *PluginMeta) Load(reader io.Reader) error {
 }
 
 // LoadRunning is Load for the process of an installed plugin reading its own manifest. A key that this SDK does not
-// know, at any depth, is left out instead of refused, and answered by its key path: a newer packager or host may have
-// written it. A host and `ov plugin pack` use Load.
+// know, at any depth, and a capability that it does not know are left out instead of refused, and answered by their key
+// paths, the capability as capabilities[<name>]: a newer packager or host may have written them. A host and
+// `ov plugin pack` use Load.
 func (m *PluginMeta) LoadRunning(reader io.Reader) ([]string, error) {
 	var ignored []string
 	err := m.load(reader, func(root *yaml.Node) error {
@@ -518,9 +534,40 @@ func (m *PluginMeta) LoadRunning(reader io.Reader) ([]string, error) {
 		if err != nil {
 			return manifestError(key, err)
 		}
+		ignored = append(ignored, pruneCapabilities(root)...)
 		return nil
 	})
 	return ignored, err
+}
+
+// capabilityForm is a name that is fit to be said of a capability that is not known.
+var capabilityForm = regexp.MustCompile(`^[a-z][a-z0-9._-]{0,63}$`)
+
+// pruneCapabilities takes out of the manifest's capabilities the names that this SDK does not have, and answers each by
+// its key path. A name that is not fit to be said is *. An entry that is no text stays, and is refused as Load does.
+func pruneCapabilities(root *yaml.Node) []string {
+	var pruned []string
+	for i := 0; i+1 < len(root.Content); i += 2 {
+		if root.Content[i].Value != pathCapabilities {
+			continue
+		}
+		list := root.Content[i+1]
+		list.Content = slices.DeleteFunc(list.Content, func(entry *yaml.Node) bool {
+			if entry.Kind != yaml.ScalarNode || entry.ShortTag() != yamlStrTag {
+				return false
+			}
+			if _, known := capability.Parse(entry.Value); known {
+				return false
+			}
+			name := "*"
+			if capabilityForm.MatchString(entry.Value) {
+				name = entry.Value
+			}
+			pruned = append(pruned, pathCapabilities+"["+name+"]")
+			return true
+		})
+	}
+	return pruned
 }
 
 func (m *PluginMeta) load(reader io.Reader, check func(*yaml.Node) error) error {

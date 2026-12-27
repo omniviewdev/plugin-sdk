@@ -67,6 +67,8 @@ const (
 	RuleActionParameter = "action.parameter"
 	RuleSameLabel       = "offers.same-label"
 	RuleNeverRuns       = "check.not-run"
+	RuleViewUnnamed     = "views.unnamed"
+	RuleViewMinimum     = "views.min-version"
 )
 
 // hints says, for every rule of this package and of the K table, what to do about its finding. hintOf knows the rest.
@@ -102,6 +104,8 @@ var hints = map[string]string{
 	RuleActionParameter: "Fill every parameter that the action requires and that no person types.",
 	RuleSameLabel:       "Give each its own label.",
 	RuleNeverRuns:       "Take it out until Omniview runs checks on shared types.",
+	RuleViewUnnamed:     "Name it under views.files, or take it out of views/.",
+	RuleViewMinimum:     "Write min_ide_version: the first release of Omniview that reads view files.",
 	"K001":              "The app has no such part: update the app, or do without the part.",
 	"K002":              "The app has another major of this part: build against the app's version of the packages.",
 	"K003":              "The plugin needs a newer app than this: say so with min_ide_version, or use an older package.",
@@ -233,6 +237,16 @@ func finding(stage, rule string, severity contract.Severity, file string, line i
 	}
 }
 
+// forward takes a finding of the archive's own rules into a stage. A refused data file may say its own fix.
+func (c *checker) forward(stage string, severity contract.Severity, f contract.Finding) {
+	found := finding(stage, f.Rule, severity, f.File, f.Line, f.Message)
+	found.Path = clean(f.Path)
+	if f.Rule == "K010" && f.Hint != "" {
+		found.Hint = clean(f.Hint)
+	}
+	c.add(found)
+}
+
 // clean is a message that cannot drive a terminal or a CI runner: printable characters and line breaks, no command of
 // a workflow, and not without end.
 func clean(message string) string {
@@ -287,7 +301,7 @@ func order(findings []contract.Finding, flooded bool) []contract.Finding {
 	// Never nil: a report with nothing to say holds an empty list.
 	kept := make([]contract.Finding, 0, len(sorted))
 	for _, f := range sorted {
-		key := f.Rule + "\x00" + f.File + "\x00" + strconv.Itoa(f.Line) + "\x00" + f.Message
+		key := f.Rule + "\x00" + f.File + "\x00" + strconv.Itoa(f.Line) + "\x00" + f.Path + "\x00" + f.Message
 		if !seen[key] {
 			seen[key], kept = true, append(kept, f)
 		}

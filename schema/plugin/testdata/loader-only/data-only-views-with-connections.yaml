@@ -1,0 +1,7 @@
+id: acme-views
+version: 0.2.0
+capabilities: [views]
+views: {files: [views/a.yaml]}
+requires:
+  connections:
+    - {plugin: kubernetes, operations: [get], resource_types: ["k8s:/nodes"]}

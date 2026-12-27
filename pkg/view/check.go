@@ -24,7 +24,10 @@ type Result struct {
 // them, and the limits of a plugin's files together, of which the most important is one view of a type. It returns a
 // result for each file, in the order of the files, and the issues, at most MaxIssues and one that counts the rest. A
 // file past the limit of the files or of their bytes together is named and not read.
-func Check(files []File) ([]Result, []Issue) {
+//
+// plugin is the id of the plugin, or empty where it is not known. A view whose provider is that id is of the plugin's
+// own type, as one with no provider is, so that the two are not taken for views of two types.
+func Check(plugin string, files []File) ([]Result, []Issue) {
 	var found issues
 	results := make([]Result, len(files))
 	// first is the file that has the view of each type.
@@ -49,7 +52,7 @@ func Check(files []File) ([]Result, []Issue) {
 		default:
 			view, typeLine := decode(file.Name, file.Data, &found)
 			results[i].View = view
-			checkOneOfAType(file.Name, view, typeLine, first, &found)
+			checkOneOfAType(plugin, file.Name, view, typeLine, first, &found)
 		}
 		results[i].OK = found.count() == before
 	}
@@ -57,11 +60,15 @@ func Check(files []File) ([]Result, []Issue) {
 }
 
 // checkOneOfAType refuses a second view of a type. first holds the file of the view of each type.
-func checkOneOfAType(file string, view View, typeLine int, first map[[2]string]string, found *issues) {
+func checkOneOfAType(plugin, file string, view View, typeLine int, first map[[2]string]string, found *issues) {
 	if view.Type == "" {
 		return
 	}
-	key := [2]string{view.Provider, view.Type}
+	provider := view.Provider
+	if provider == plugin {
+		provider = ""
+	}
+	key := [2]string{provider, view.Type}
 	if other, taken := first[key]; taken {
 		found.add(Issue{
 			File: file, Line: typeLine, Path: pointerType,

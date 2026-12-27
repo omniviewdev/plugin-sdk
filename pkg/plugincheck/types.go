@@ -530,6 +530,7 @@ func (c *checker) dataNames(written *names) {
 			written.selected(declared.Target.Provider, declared.Target.Type, false, origin{file: file})
 		}
 	}
+	c.viewNames(written)
 }
 
 func (c *checker) visualNames(written *names, file string) {

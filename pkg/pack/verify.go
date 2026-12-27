@@ -138,7 +138,7 @@ func checkData(found contents) (config.PluginMeta, bool, []contract.Finding, err
 		err = refused(err)
 		return config.PluginMeta{}, false, findings, err
 	}
-	for _, step := range []func(*config.PluginMeta) error{c.themes, c.checks, c.visuals, c.sealedAgent(found)} {
+	for _, step := range []func(*config.PluginMeta) error{c.themes, c.checks, c.views, c.visuals, c.sealedAgent(found)} {
 		if err = refused(step(&meta)); err != nil {
 			return config.PluginMeta{}, false, nil, err
 		}

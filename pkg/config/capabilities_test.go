@@ -108,7 +108,7 @@ func TestLoadAcceptsEveryCapability(t *testing.T) {
 	var meta config.PluginMeta
 	manifest := "id: acme\ncapabilities: [" + strings.Join(capability.Names(), ", ") + "]\n" +
 		"themes: {families: [themes/arctic.theme.json]}\nchecks: {packs: [checks/a.yaml]}\n" +
-		"agent: {instructions: agent/instructions.md}\n"
+		"agent: {instructions: agent/instructions.md}\nviews: {files: [views/a.yaml]}\n"
 	require.NoError(t, meta.Load(strings.NewReader(manifest)))
 	require.Equal(t, capability.Names(), meta.Capabilities)
 }
