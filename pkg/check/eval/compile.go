@@ -39,19 +39,19 @@ func compileCheck(label string, data *check.Check) (*Check, problems, problems) 
 		data: clone(
 			*data,
 		),
-		label:     label,
-		owner:     "",
-		major:     0,
-		step:      0,
-		needsBody: false,
-		params:    nil,
-		evidence:  nil,
-		template:  nil,
-		facts:     nil,
-		anchors:   nil,
-		bindings:  nil,
-		factReads: readList{reads: nil, seen: nil},
-		explained: nil,
+		label:        label,
+		owner:        "",
+		major:        0,
+		step:         0,
+		needsBody:    false,
+		params:       nil,
+		evidence:     nil,
+		template:     nil,
+		facts:        nil,
+		anchors:      nil,
+		bindings:     nil,
+		factReads:    readList{reads: nil, seen: nil},
+		explainReads: nil,
 
 		keyOfSubject: false,
 		programs:     programCache{mu: sync.Mutex{}, entries: nil},
@@ -563,21 +563,52 @@ func typeName(t *types.Type) string {
 	}
 }
 
-// compileReasons compiles the sentences of explains. They are no part of the verdict, so what does not compile
-// is advice to the author and reads as a value that is not available.
+// compileReasons compiles the sentences of explains. A placeholder reads what one of a message may read. They
+// are no part of the verdict, so what is refused is advice to the author and reads as a value that is not
+// available.
 func (c *Check) compileReasons(p *Program, env *cel.Env, kinds kindCheck) {
 	if len(c.data.Explains) == 0 {
 		return
 	}
+	if kinds.facts != nil {
+		for _, read := range c.explainReads {
+			if _, ok := kinds.facts.fields[read.name]; !ok {
+				c.failf(kinds.advice, read.field, "%s", undeclared(read.name))
+			}
+		}
+	}
 	p.reasons = make([]sentence, len(c.data.Explains))
 	for i := range c.data.Explains {
 		var found problems
-		p.reasons[i] = c.compileSentence(env, kinds, "explains["+strconv.Itoa(i)+"].reason",
-			parseTemplate(c.data.Explains[i].Reason), &found)
+		field, template := reasonField(i), parseTemplate(c.data.Explains[i].Reason)
+		for j := range template {
+			if problem := c.refusedPath(env, template[j].path); problem != "" {
+				c.failf(&found, field, "%s", problem)
+				template[j] = templatePart{literal: unavailableText, evidence: "", path: ""}
+			}
+		}
+		p.reasons[i] = c.compileSentence(env, kinds, field, template, &found)
 		for _, problem := range found.kept {
 			kinds.advice.add(problem)
 		}
 	}
+}
+
+// refusedPath says why a placeholder may not read what its path reads, by the rules of every expression on self,
+// or nothing.
+func (c *Check) refusedPath(env *cel.Env, path string) string {
+	if path == "" {
+		return ""
+	}
+	ast, problem := c.parse(env, path)
+	if problem != "" {
+		return problem
+	}
+	found, problem := analyze(ast)
+	if problem == "" && found.usesBody && !c.needsBody {
+		problem = fmt.Sprintf("the expression reads self.body, so the check must list %q in needs", check.NeedBody)
+	}
+	return problem
 }
 
 // compileSentence compiles the placeholders of a sentence that read the subject or the element of Each.

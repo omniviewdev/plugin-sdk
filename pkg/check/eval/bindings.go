@@ -59,8 +59,8 @@ type BindingValue struct {
 }
 
 // BindingReader computes the bindings of one subject. An error says that the binding cannot be read now. A reader
-// is called by one evaluation at a time, once for each binding that the check declares, and the value that it
-// gives is not changed until Evaluate returns.
+// is called by one evaluation at a time, once for each binding that the check declares and that is not
+// Read.LinkOnly, and the value that it gives is not changed until Evaluate returns.
 type BindingReader interface {
 	Binding(ctx context.Context, subject *Subject, request BindingRequest) (BindingValue, error)
 }

@@ -52,7 +52,8 @@ type request struct {
 }
 
 // evaluate judges a subject with the programs of one check, appends what it finds
-// to dst and returns it with the CEL cost units the evaluation spent. A check that
+// to dst and returns it with the CEL cost units the evaluation spent, those of the
+// sentences of explains included, which no Result.Cost holds. A check that
 // judges the subject whole gives one evaluation. A check with Each gives one for
 // every element of the list, and one clear for every part of fired that the list
 // no longer has. It gives one unknown with no part when the whole list cannot be
@@ -82,7 +83,7 @@ func (b *binding) evaluate(
 		b.prefiltered = prefiltered
 		return out[:start], 0, err
 	}
-	return out, spent, nil
+	return out, spent + b.reasonMeter.spent, nil
 }
 
 // verdicts is evaluate without the last look at the context.
@@ -107,7 +108,12 @@ func (b *binding) verdicts(
 	// The facts of the last evaluation are not those of this one.
 	b.self[factsField] = b.facts
 	fail := b.prepare(ctx, p)
-	b.holdFacts()
+	// The facts are read: self.facts is one ordered map, however often it is selected, and it is that of the last
+	// evaluation where no fact has been read since.
+	if b.factsValue == nil || b.factsHeld != len(b.facts) {
+		b.factsValue, b.factsHeld = orderedAdapter{memo: nil}.NativeToValue(b.facts), len(b.facts)
+	}
+	b.self[factsField] = b.factsValue
 	// The ports ran: no program runs for a context that they outlived.
 	if err := ctx.Err(); err != nil {
 		return dst, 0, err
@@ -135,15 +141,6 @@ func (b *binding) verdicts(
 		return append(dst, Evaluation{Check: p.check.data.ID, Part: nil, Result: b.judge(ctx, p)}), b.meter.spent, nil
 	}
 	return b.judgeEach(ctx, p, r.fired, dst)
-}
-
-// holdFacts makes self.facts one ordered map, however often it is selected, of the facts that are read. It is
-// that of the last evaluation where no fact has been read since.
-func (b *binding) holdFacts() {
-	if b.factsValue == nil || b.factsHeld != len(b.facts) {
-		b.factsValue, b.factsHeld = orderedAdapter{memo: nil}.NativeToValue(b.facts), len(b.facts)
-	}
-	b.self[factsField] = b.factsValue
 }
 
 // judge decides one thing, the subject or one element of its list, with the

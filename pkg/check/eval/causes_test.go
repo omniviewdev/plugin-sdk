@@ -71,18 +71,84 @@ func TestTheBindingOfExplainsIsNotReadForAVerdict(t *testing.T) {
 	}
 }
 
-// A binding that an expression of a fix names is read with the verdict: without it the fix cannot be bound.
+// A binding that a fix reads or runs on is read with the verdict: without it the fix cannot be bound.
 func TestWhatOnlyExplainsNamesIsReadForLinks(t *testing.T) {
 	fixed := cause("true")
 	fixed.Fixes = fix(map[string]string{"n": "owners.size()"})
+	fixed.Fixes[0].Target = ""
+	aimed := cause("true")
+	aimed.Fixes = fix(nil)
+	undone := cause("true")
+	undone.Fixes = fix(nil)
+	undone.Fixes[0].Target = ""
+	undone.Fixes[0].Rollback = &check.Rollback{Action: &check.ActionRef{Plugin: owner, ID: "scale"}, Target: "owners"}
 	for name, data := range map[string]check.Check{
 		"explains alone": cause("true"), "and the predicate": cause("size(owners) == 0"), "and a fix": fixed,
+		"and the target of a fix": aimed, "and the target of a rollback": undone,
 	} {
 		compiled, _ := explaining(t, data).Check(data.ID)
 		reads := compiled.Reads(eval.Params{})
 		if len(reads) != 1 || reads[0].LinkOnly != (name == "explains alone") {
 			t.Errorf("%s: %+v", name, reads)
 		}
+	}
+}
+
+// Another binding that is of a related one needs it: without it the check cannot tell.
+func TestABindingThatAnotherIsOfIsNotOnlyForLinks(t *testing.T) {
+	for name, other := range map[string]check.Binding{
+		"history":  {History: &check.History{Of: "owners", Field: "spec.x", Window: "1h", Kind: check.HistoryCount}},
+		"findings": {Findings: &check.FindingsBinding{Of: "owners", Classes: []string{"widget.effect"}}},
+	} {
+		data := cause("other == 0")
+		if name == "findings" {
+			data = cause("size(other) == 0")
+		}
+		data.Bind["other"] = other
+		reader := &bound{values: map[string]eval.BindingValue{"owners": {Reason: check.ReasonUnavailable}}}
+		got := judged(t, data, eval.Subject{Bindings: reader})
+		if got.Outcome != check.OutcomeUnknown || got.Reason != check.ReasonUnavailable {
+			t.Errorf("%s: %+v", name, got)
+		}
+	}
+}
+
+// A placeholder of a reason reads what one of a message may read: never self or its facts whole.
+func TestAReasonReadsNoMoreThanAMessage(t *testing.T) {
+	for _, reason := range []string{"{self}", "{self.facts}", "{self.body}"} {
+		data := cause("true")
+		data.Explains[0].Reason = "it is " + reason
+		effect := when("true")
+		effect.ID, effect.Class = owner+"/widget.effect", "widget.effect"
+		lib, issues := eval.Compile(owner, pack(data, effect))
+		compiled, ok := lib.Check(data.ID)
+		if !ok || len(issues) == 0 || !issues[0].AuthorOnly {
+			t.Fatalf("%s: %v, %+v", reason, ok, issues)
+		}
+		program, _ := compiled.Program(eval.Env{})
+		evaluator := eval.NewEvaluator(keepAll{})
+		evaluator.Reset(eval.Subject{Facts: factMap{"secret": resourcev2.StringFact("s3cr3t")}})
+		out, _, err := evaluator.Evaluate(context.Background(), program, eval.Request{}, nil)
+		if err != nil || !slices.Equal(out[0].Result.Reasons, []string{"it is ?"}) {
+			t.Errorf("%s: %+q, %v", reason, out[0].Result.Reasons, err)
+		}
+	}
+}
+
+// The facts that only a reason reads are facts of the check, none required, and one that the type does not
+// declare is said.
+func TestTheFactsOfAReasonAreFactsOfTheCheck(t *testing.T) {
+	data := cause("true")
+	data.Explains[0].Reason = "{self.facts.zone}"
+	compiled, _ := explaining(t, data).Check(data.ID)
+	if facts := compiled.Facts(); !slices.Equal(facts, []eval.Fact{{Name: "zone", Required: false}}) {
+		t.Fatalf("%+v", facts)
+	}
+	fields := []resourcev2.FactField{{Name: "name", Kind: resourcev2.FactKindString}}
+	typ := resourcev2.ResourceType{Type: "widget", Facts: fields}
+	program, issues := compiled.Program(eval.Env{Facts: factsOf(t, typ)})
+	if program == nil || len(issues) != 1 || !issues[0].AuthorOnly || issues[0].Field != "explains[0].reason" {
+		t.Fatalf("%+v", issues)
 	}
 }
 
@@ -132,7 +198,7 @@ func TestTheReasonsOfExplainsCostAVerdictNothing(t *testing.T) {
 	plain.Explains = nil
 	data.Explains = []check.Explain{{Class: "widget.effect", Via: "owners", Reason: "{p} of {self.facts.name}"}}
 	subject := eval.Subject{Facts: factMap{"name": resourcev2.StringFact("w")}}
-	evaluate := func(data check.Check) []eval.Evaluation {
+	evaluate := func(data check.Check) ([]eval.Evaluation, uint64) {
 		compiled, _ := explaining(t, data).Check(data.ID)
 		program, issues := compiled.Program(eval.Env{})
 		if len(issues) != 0 {
@@ -140,13 +206,18 @@ func TestTheReasonsOfExplainsCostAVerdictNothing(t *testing.T) {
 		}
 		evaluator := eval.NewEvaluator(keepAll{})
 		evaluator.Reset(subject)
-		out, _, err := evaluator.Evaluate(context.Background(), program, eval.Request{}, nil)
+		out, spent, err := evaluator.Evaluate(context.Background(), program, eval.Request{}, nil)
 		if err != nil || len(out) != 2 {
 			t.Fatalf("%v, %v", out, err)
 		}
-		return out
+		return out, spent
 	}
-	with, without := evaluate(data), evaluate(plain)
+	with, total := evaluate(data)
+	without, verdict := evaluate(plain)
+	// The work of the sentences is told, so that whoever bounds the work of an object stops here too.
+	if total <= verdict {
+		t.Errorf("spent %d with explains and %d without", total, verdict)
+	}
 	for i := range with {
 		if with[i].Result.Cost != without[i].Result.Cost {
 			t.Errorf("cost %d, without explains %d", with[i].Result.Cost, without[i].Result.Cost)

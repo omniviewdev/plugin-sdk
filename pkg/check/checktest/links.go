@@ -2,6 +2,7 @@ package checktest
 
 import (
 	"cmp"
+	"fmt"
 	"slices"
 	"strings"
 
@@ -44,7 +45,10 @@ func (w *world) findings(found []result) ([]eval.LinkedFinding, error) {
 		}
 		of := owner{subject: r.at, check: r.check}
 		if reached[of] == nil {
-			reached[of] = w.related(r.at, r.check.Data().Bind)
+			var err error
+			if reached[of], err = w.related(r.at, r.check.Data().Bind); err != nil {
+				return nil, err
+			}
 		}
 		findings = append(findings, eval.LinkedFinding{
 			Check: r.found.Check, Class: "", Subject: r.at.key, Part: r.found.Part, Fingerprint: r.fingerprint,
@@ -54,12 +58,18 @@ func (w *world) findings(found []result) ([]eval.LinkedFinding, error) {
 	return findings, nil
 }
 
-// related returns the keys of the subjects that the declared bindings of a subject reach, by binding.
-func (w *world) related(s *judged, declared map[string]check.Binding) map[string][]string {
+// related returns the keys of the subjects that the declared bindings of a subject reach, by binding. A fixture
+// gives a binding no more objects than the max that its check sets.
+func (w *world) related(s *judged, declared map[string]check.Binding) (map[string][]string, error) {
 	out := map[string][]string{}
 	for name, given := range s.given.Bindings {
-		if _, ok := declared[name]; !ok || given.Status != "" {
+		binding, ok := declared[name]
+		if !ok || given.Status != "" {
 			continue
+		}
+		if related := binding.Related; related != nil && related.Max > 0 && len(given.Related) > related.Max {
+			return nil, fmt.Errorf("subject %s, bindings.%s.related: the binding gives at most %d",
+				s.given.ID, name, related.Max)
 		}
 		for _, node := range given.Related {
 			if at, ok := w.byID[node.Subject]; ok {
@@ -67,7 +77,7 @@ func (w *world) related(s *judged, declared map[string]check.Binding) map[string
 			}
 		}
 	}
-	return out
+	return out, nil
 }
 
 // linksHeld compares the links of one finding: those from it, and the duplicates of it.

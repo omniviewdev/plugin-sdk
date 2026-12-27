@@ -73,14 +73,8 @@ func (u *usage) report(id, field, message string) {
 
 // reads adds the facts that one check reads.
 func (u *usage) reads(c *Check) {
-	names := make([]string, 0, len(c.facts)+len(c.explained))
 	for _, fact := range c.facts {
-		names = append(names, fact.Name)
-	}
-	names = append(names, c.explained...)
-	slices.Sort(names)
-	for _, name := range slices.Compact(names) {
-		u.item(u.facts, c.label, "uses.facts", "fact:"+name)
+		u.item(u.facts, c.label, "uses.facts", "fact:"+fact.Name)
 	}
 }
 

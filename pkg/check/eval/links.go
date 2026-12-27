@@ -36,7 +36,9 @@ const (
 )
 
 // Checks gives the compiled check of an id, as a Library does. A host that holds the checks of several libraries
-// is one too.
+// is one too. It takes on two things that the rules of one set hold and DeclaredLinks does not: a class is
+// matched whoever owns its check, so the explains of one library reaches the findings of another, and causes
+// that run in a circle through two libraries are refused by neither, so their links come back both ways.
 type Checks interface {
 	Check(id string) (*Check, bool)
 }

@@ -87,6 +87,7 @@ type expectation struct {
 	Evidence map[string]json.RawMessage `json:"evidence"`
 	// NoEvidence are the items of evidence that have no value, and why.
 	NoEvidence  map[string]check.Reason `json:"no_evidence"`
+	Reasons     []string                `json:"reasons"`
 	Fingerprint string                  `json:"fingerprint"`
 	Links       *[]expectedLink         `json:"links"`
 }

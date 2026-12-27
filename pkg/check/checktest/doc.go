@@ -46,6 +46,7 @@
 //	    outcome: fire       # fire, clear or unknown
 //	    reason: ""          # optional, for unknown
 //	    message: ...        # optional
+//	    reasons: [...]      # optional: the reason of each link of cause, filled
 //	    evidence: {name: value}   # optional: every item that has a value
 //	    no_evidence: {name: forbidden}   # optional: every item that has none, and why
 //	    fingerprint: ...    # optional

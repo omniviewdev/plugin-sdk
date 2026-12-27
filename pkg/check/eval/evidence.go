@@ -343,17 +343,12 @@ func (b *binding) message(ctx context.Context, p *Program, items []check.Evidenc
 }
 
 // reasons fills the sentences of explains of a check that fired, in the order of the check, cut and cleaned as
-// the message is. They say why a link of cause holds and decide nothing: the facts that only they read are
-// asked here, and their cost has a meter of its own, so that no sentence makes a verdict unknown. A sensitive
-// subject gives none.
+// the message is. They say why a link of cause holds and decide nothing: their cost has a meter of its own, so
+// that no sentence makes a verdict unknown. A sensitive subject gives none.
 func (b *binding) reasons(ctx context.Context, p *Program, items []check.EvidenceItem) []string {
 	if len(p.reasons) == 0 || b.subject.Sensitive {
 		return nil
 	}
-	for _, name := range p.check.explained {
-		b.fact(ctx, name)
-	}
-	b.holdFacts()
 	verdict := b.meter
 	b.meter = b.reasonMeter
 	out := make([]string, len(p.reasons))
