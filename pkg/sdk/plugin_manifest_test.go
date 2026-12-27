@@ -38,6 +38,7 @@ func TestNewPluginIgnoresAManifestKeyThatItDoesNotKnowAndSaysSo(t *testing.T) {
 	require.NotContains(t, logged.String(), "hunter2")
 
 	write("id: another\nnot_yet: true\n")
+	sdk.RefuseStartByPanic(t)
 	require.PanicsWithValue(t, "plugin.yaml ID differs from requested plugin ID",
 		func() { sdk.NewPlugin(sdk.PluginOpts{ID: "newer-keys"}) })
 }

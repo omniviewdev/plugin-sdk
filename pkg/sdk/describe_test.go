@@ -224,6 +224,7 @@ func TestAStartByAHostIsNotADescribeRun(t *testing.T) {
 	t.Setenv("OMNIVIEW_WORKSPACE_FILE", "")
 	t.Setenv(sdk.DescribeEnvironment, "1")
 	t.Setenv(sdk.HandshakeConfig("not-installed").MagicCookieKey, "not-installed")
+	sdk.RefuseStartByPanic(t)
 	require.Panics(t, func() { sdk.NewPlugin(sdk.PluginOpts{ID: "not-installed"}) })
 }
 
@@ -266,6 +267,7 @@ func TestAnotherValueIsAnOrdinaryStart(t *testing.T) {
 	testutil.SetHome(t, t.TempDir())
 	t.Setenv("OMNIVIEW_STATE_DIR", t.TempDir())
 	t.Setenv("OMNIVIEW_WORKSPACE_FILE", "")
+	sdk.RefuseStartByPanic(t)
 	for _, value := range []string{"", "0", "true"} {
 		t.Setenv(sdk.DescribeEnvironment, value)
 		require.Panics(t, func() { sdk.NewPlugin(sdk.PluginOpts{ID: "not-installed"}) }, "%q", value)
