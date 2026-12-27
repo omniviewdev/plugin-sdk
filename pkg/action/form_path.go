@@ -1,6 +1,9 @@
 package action
 
-import "errors"
+import (
+	"errors"
+	"slices"
+)
 
 // MaxFormPathBytes bounds a property's Path.
 const MaxFormPathBytes = 256
@@ -17,6 +20,11 @@ func (b *schemaBudget) formPath(p SchemaProperty, depth int) error {
 		return errors.New("only a string, number, integer or boolean property names a path")
 	default:
 		return errors.New("only a string, number, integer or boolean property names a path")
+	}
+	// A default is what a run is given for a parameter that is not sent, and one with a path that is left alone is not
+	// sent: the run would write the default over the value that the person saw standing.
+	if p.Default != nil {
+		return errors.New("a property that names a path has no default")
 	}
 	if len(p.Path) > MaxFormPathBytes || len(p.Path) < 2 || p.Path[0] != '/' || !plainPreviewText(p.Path) {
 		return errors.New("schema path must be a JSON Pointer below the root, in plain text")
@@ -44,9 +52,14 @@ func validateFormPaths(d *Descriptor) error {
 	if d.ParamsSchema == nil {
 		return nil
 	}
-	for _, p := range d.ParamsSchema.Properties {
+	for name, p := range d.ParamsSchema.Properties {
 		if p.Path != "" && d.Accepts == nil {
 			return elsewhere
+		}
+		// A required parameter is sent also when nobody touched it, with what stood when the form opened: the run would
+		// write that back over what stands by then.
+		if p.Path != "" && slices.Contains(d.ParamsSchema.Required, name) {
+			return errors.New("a required parameter names no path")
 		}
 		p.Path = ""
 		if p.HasFormPaths() {
