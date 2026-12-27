@@ -486,10 +486,10 @@ func listOf(names []string) string {
 // checkNeverRuns says the checks of a type of another plugin that this one does not ask to enumerate: Omniview runs a
 // check on the connection of another plugin where the type is lent for that.
 func (c *checker) checkNeverRuns() {
-	required := map[string][]config.ConnectionPair{}
+	required := map[string]config.ConnectionRequirement{}
 	if c.meta.Requires != nil {
 		for _, connection := range c.meta.Requires.Connections {
-			required[connection.Plugin] = connection.Pairs()
+			required[connection.Plugin] = connection
 		}
 	}
 	for file, held := range c.checkPacks() {
@@ -499,9 +499,8 @@ func (c *checker) checkNeverRuns() {
 		}
 		for _, declared := range held.Checks {
 			provider, typ := declared.Target.Provider, declared.Target.Type
-			if provider == c.meta.ID || slices.ContainsFunc(required[provider], func(pair config.ConnectionPair) bool {
-				return pair.Operation == "enumerate" && typeselect.Overlaps(pair.ResourceType, typ)
-			}) {
+			// A target without a provider is refused as the pack is, which says it once.
+			if provider == "" || provider == c.meta.ID || enumerates(required[provider], typ) {
 				continue
 			}
 			c.report(StageManifest, RuleNeverRuns, contract.SeverityWarning, file, lineOfName(data, declared.ID, false),
@@ -509,4 +508,15 @@ func (c *checker) checkNeverRuns() {
 					" that requires.connections does not ask to enumerate, so it never runs."))
 		}
 	}
+}
+
+// enumerates reports whether the requirement asks to enumerate something of a check's target: a literal type as a grant
+// reads it, where "a/*" holds no type "a/", and of a pattern a type that both cover.
+func enumerates(requirement config.ConnectionRequirement, target string) bool {
+	if !strings.Contains(target, "*") {
+		return requirement.Asks("enumerate", target)
+	}
+	return slices.ContainsFunc(requirement.Pairs(), func(pair config.ConnectionPair) bool {
+		return pair.Operation == "enumerate" && typeselect.Overlaps(pair.ResourceType, target)
+	})
 }
