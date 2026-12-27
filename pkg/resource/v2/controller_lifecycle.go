@@ -249,6 +249,8 @@ func (c *Controller[T]) startClient(spanCtx context.Context, s *clientSlot[T]) {
 // cancellation of another waiter only ends that wait. Accepted generations then
 // outlive the initiating request. CreateClient and OnStart must both succeed
 // before CONNECTED, which reports lifecycle registration, not network health.
+// The status says in Client whether this call made the client (NEW) or found it
+// made or being made (RUNNING).
 // They must also finish within the acquisition timeout (default 60 seconds; see
 // ConnectionAcquisitionTimeoutSetting); otherwise the start fails with TIMEOUT,
 // the slot is freed and waiters are released. A start whose generation is
@@ -289,7 +291,9 @@ func (c *Controller[T]) StartConnection(ctx context.Context, id string) (status 
 		return status, slotErr
 	}
 	c.mu.Unlock()
+	origin := types.ConnectionClientRunning
 	if created {
+		origin = types.ConnectionClientNew
 		generation := lifecycleGenerations.Add(1)
 		span.SetAttributes(attribute.Int64("generation", int64(generation)))
 		stop := context.AfterFunc(ctx, s.cancel)
@@ -326,7 +330,7 @@ func (c *Controller[T]) StartConnection(ctx context.Context, id string) (status 
 	}
 	connection = cloneConnection(connection)
 	lifecycleLogger().Infow(ctx, "connection started", "connection_id", id)
-	return types.ConnectionStatus{Connection: &connection, Status: types.ConnectionStatusConnected}, nil
+	return types.ConnectionStatus{Connection: &connection, Status: types.ConnectionStatusConnected, Client: origin}, nil
 }
 
 // startSlotLocked publishes one pending generation under mu. stopSlot owns its

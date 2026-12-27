@@ -392,6 +392,27 @@ type ConnectionStatus struct {
 	Details string `json:"details"`
 	// WaitsFor is what a PENDING status waits for, if the plugin says so. Empty is not said.
 	WaitsFor ConnectionWait `budget:"free-when-absent" json:"waitsFor,omitempty"`
+	// Client says of the answer to a start whether that start made the client or found it. Empty is not said.
+	Client ConnectionClient `budget:"free-when-absent" json:"client,omitempty"`
+}
+
+// ConnectionClient says where the client of a started connection came from: a code, set only on
+// the answer to a start. The set is closed for a plugin and open for a reader, as that of
+// ConnectionWait is.
+type ConnectionClient string
+
+const (
+	// ConnectionClientNew is a client that this start made. Of all the starts that answer for one
+	// client, only the one that made it says so.
+	ConnectionClientNew ConnectionClient = "NEW"
+	// ConnectionClientRunning is a client that an earlier start made, or one that was being made
+	// when this start came.
+	ConnectionClientRunning ConnectionClient = "RUNNING"
+)
+
+// Known reports whether c is a code of this release.
+func (c ConnectionClient) Known() bool {
+	return c == ConnectionClientNew || c == ConnectionClientRunning
 }
 
 // ConnectionWait is what a connection that is PENDING waits for: a code, and never words. The

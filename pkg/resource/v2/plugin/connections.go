@@ -69,7 +69,7 @@ func invokeConnection(
 	case "get":
 		value, err := p.GetConnection(ctx, in.Id)
 		return value, false, err
-	case "start":
+	case connectionStartOperation:
 		value, err := p.StartConnection(ctx, in.Id)
 		return value, true, err
 	case "stop":
@@ -94,7 +94,7 @@ func encodeConnectionResult(
 	if err := bindConnectionResult(in.Operation, in.Id, value); err != nil {
 		return nil, err
 	}
-	value, err := connectionForHost(ctx, waitForHost(ctx, in.GetOperation(), value))
+	value, err := connectionForHost(ctx, statusForHost(ctx, in.GetOperation(), value))
 	if err != nil {
 		return nil, err
 	}
@@ -167,7 +167,7 @@ func (c *Client) connection(ctx context.Context, operation, id string, out any, 
 		return err
 	}
 	if status, ok := out.(*types.ConnectionStatus); ok {
-		*status = saidWait(*status)
+		*status = saidStatus(operation, *status)
 	}
 	c.received(out)
 	return bindConnectionResult(operation, id, out)
@@ -244,7 +244,7 @@ func (c *Client) GetConnection(ctx context.Context, id string) (types.Connection
 // StartConnection starts the selected configured generation.
 func (c *Client) StartConnection(ctx context.Context, id string) (types.ConnectionStatus, error) {
 	var out types.ConnectionStatus
-	err := c.connection(ctx, "start", id, &out, true)
+	err := c.connection(ctx, connectionStartOperation, id, &out, true)
 	return out, err
 }
 

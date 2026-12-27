@@ -236,6 +236,10 @@ const (
 	// on calls that announce it: a host from before it refuses a status that carries one, so it is sent the status
 	// without it.
 	FeatureConnectionWait Feature = "connectionWait"
+	// FeatureConnectionClient is announced by a host that reads types.ConnectionStatus.Client. A plugin sends it only
+	// on calls that announce it: a host from before it refuses a status that carries one, so it is sent the status
+	// without it.
+	FeatureConnectionClient Feature = "connectionClient"
 	// FeatureAgentValues is announced by a host that reads
 	// ResourceType.AgentValues. A plugin sends the member only on calls that
 	// announce it, so a host that predates it never receives a field its strict
@@ -344,6 +348,7 @@ var knownFeatures = []Feature{
 	FeatureStartRefusal,
 	FeatureConnectionWait,
 	FeatureStreamWriteProof,
+	FeatureConnectionClient,
 }
 
 // KnownFeatures returns every transport trait that this SDK announces or states, in the order of the table. Each call
@@ -389,6 +394,7 @@ var negotiatedFeatures = []Feature{
 	FeatureStartRefusal,
 	FeatureConnectionWait,
 	FeatureStreamWriteProof,
+	FeatureConnectionClient,
 }
 
 // NegotiatedFeatures returns the traits that are announced before they are stated, in the order of the table. Each

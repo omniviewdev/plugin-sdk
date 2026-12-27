@@ -220,6 +220,15 @@ A server URL with a user in it gives an empty `Target` (unknown), because `http.
 - The SDK sends it only to a host that announced `FeatureConnectionWait`; an older host is sent the same status without it.
 - A host reads empty as "not said": from an older plugin, from one that does not know, and for a code of a later release. It then shows what it shows for any `PENDING`.
 
+## Say whether a start made the client
+
+The answer to `StartConnection` carries `types.ConnectionStatus.Client`: `types.ConnectionClientNew` when this call made the client, and `types.ConnectionClientRunning` when it found one, made or being made. A host uses it to tell a start that replaced a client from one that joined it, also where nothing that it can read of the connection changed.
+
+- The SDK's controller sets it. A provider that implements `ConnectionLifecycle` itself sets it on the answer of `StartConnection`, and on no other.
+- Of all the starts that answer for one client, only the one that made it says `NEW`. That answer can be lost, as when its caller gives up, so a host that holds no client for the connection does not take `RUNNING` to mean that it knows the client.
+- The SDK sends it only to a host that announced `FeatureConnectionClient`; an older host is sent the same status without it.
+- A host reads empty as "not said", never as `RUNNING`: an older plugin says nothing.
+
 ## Say what a connection was called before
 
 A plugin that changes how it makes connection ids lists the ids that each connection had in `types.Connection.FormerIDs`, and sets `Config.ConnectionFormerIDs`, so that a host keeps what a person set for the connection, such as a block.

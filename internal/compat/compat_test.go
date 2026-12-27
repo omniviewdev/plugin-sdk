@@ -73,6 +73,7 @@ func TestReleasesAndThisSDKReadEachOther(t *testing.T) {
 				address := serveThisSDK(t, answers.record, answers.recordStream)
 				require.Equal(t, networker.ReasonTargetScaledToZero, refusedStart(t, address))
 				require.Equal(t, types.ConnectionWaitsForLogin, checked(t, address))
+				require.Equal(t, types.ConnectionClientNew, started(t, address))
 				sent, _ := readWithThisSDK(t, address)
 				streamWithThisSDK(t, address)
 				maps.Copy(sent, answers.all())
@@ -93,6 +94,7 @@ func TestReleasesAndThisSDKReadEachOther(t *testing.T) {
 				require.Empty(t, found.Sources[0].ID)
 				require.Equal(t, networker.ReasonUnspecified, refusedStart(t, address))
 				require.Empty(t, checked(t, address))
+				require.Empty(t, started(t, address))
 			})
 		})
 	}
@@ -376,7 +378,9 @@ func (provider) GetConnection(_ context.Context, id string) (types.Connection, e
 }
 
 func (provider) StartConnection(_ context.Context, id string) (types.ConnectionStatus, error) {
-	return pending(id), nil
+	status := pending(id)
+	status.Client = types.ConnectionClientNew
+	return status, nil
 }
 
 func (provider) StopConnection(_ context.Context, id string) (types.Connection, error) {
@@ -397,14 +401,28 @@ func pending(id string) types.ConnectionStatus {
 // checked is what a host of this SDK reads of a connection that is not up yet.
 func checked(t *testing.T, address string) types.ConnectionWait {
 	t.Helper()
+	status, err := dialConnections(t, address).CheckConnection(t.Context(), "one")
+	require.NoError(t, err)
+	require.Equal(t, types.ConnectionStatusPending, status.Status)
+	return status.WaitsFor
+}
+
+// started is what a host of this SDK reads of the client that a start speaks of.
+func started(t *testing.T, address string) types.ConnectionClient {
+	t.Helper()
+	status, err := dialConnections(t, address).StartConnection(t.Context(), "one")
+	require.NoError(t, err)
+	require.Equal(t, types.ConnectionStatusPending, status.Status)
+	return status.Client
+}
+
+func dialConnections(t *testing.T, address string) *resourceplugin.Client {
+	t.Helper()
 	conn, err := grpc.NewClient(address, grpc.WithTransportCredentials(insecure.NewCredentials()),
 		grpc.WithUnaryInterceptor(sdk.ClientPluginContextInterceptor(nil)))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = conn.Close() })
-	status, err := resourceplugin.NewClient(conn).CheckConnection(t.Context(), "one")
-	require.NoError(t, err)
-	require.Equal(t, types.ConnectionStatusPending, status.Status)
-	return status.WaitsFor
+	return resourceplugin.NewClient(conn)
 }
 
 // event is one event of a streaming action.
