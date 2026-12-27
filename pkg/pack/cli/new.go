@@ -21,6 +21,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/spf13/cobra"
+	"golang.org/x/mod/module"
 	"golang.org/x/mod/semver"
 	"gopkg.in/yaml.v3"
 
@@ -38,6 +39,19 @@ const (
 	templateName = "Template UI"
 	// templateDir is the folder of the template in templates.UI.
 	templateDir = "ui"
+	// The same of templates.Resource, and the module path that stands for the one of the new plugin.
+	resourceID     = "template-resource"
+	resourceName   = "Template Resource"
+	resourceDir    = "resource"
+	resourceModule = "omniview.local/" + resourceID
+	// moduleRoot is the start of the module path of a plugin whose author names none.
+	moduleRoot = "omniview.local/"
+	goModName  = "go.mod"
+
+	kindUI       = "ui"
+	kindResource = "resource"
+	// windows is runtime.GOOS there, where the shells differ.
+	windows = "windows"
 
 	manifestName = "plugin.yaml"
 	readmeName   = "README.md"
@@ -73,6 +87,8 @@ type newHooks struct {
 type newOptions struct {
 	name      string
 	dir       string
+	kind      string
+	module    string
 	noInstall bool
 }
 
@@ -80,15 +96,18 @@ func newCommand(h newHooks) *cobra.Command {
 	var opts newOptions
 	cmd := &cobra.Command{
 		Use:   "new <plugin-id>",
-		Short: "Create a plugin with one page and one tab",
-		Long: "Create the folder <plugin-id> with a plugin that is only UI: one page, one tab on each Kubernetes " +
-			"Deployment and their tests. Then run pnpm install in its ui/ folder, which needs Node and pnpm.\n\n" +
+		Short: "Create a plugin that runs",
+		Long: "Create the folder <plugin-id> with a plugin of one kind, its tests included:\n\n" +
+			"  ui        only UI: one page and one tab on each Kubernetes Deployment (the default)\n" +
+			"  resource  a Go backend with one connection and one type, which the app lists, and a page\n\n" +
+			"Then fetch what it needs: go mod tidy for a backend and pnpm install in its ui/ folder, which need Go, Node " +
+			"and pnpm.\n\n" +
 			"The id is two characters or more of lower case letters, digits and hyphens. It cannot change after the " +
 			"plugin is first installed.\n\n" +
 			"A folder that exists is refused. With --dir the folder may exist when it holds nothing but .git, " +
-			"README.md, LICENSE and .gitignore; those are kept.\n\n" +
+			".gitignore, README.md and LICENSE; those are kept.\n\n" +
 			"For a theme use ov theme new, for an agent pack ov agent new.\n\n" +
-			"Exit status: 0 success, 1 a refused folder, 2 command usage, 5 a write or the install failed.",
+			"Exit status: 0 success, 1 a refused folder, 2 command usage, 5 a write or an install failed.",
 		Args: exactly(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if cmd.Flags().Changed("dir") && opts.dir == "" {
@@ -97,13 +116,34 @@ func newCommand(h newHooks) *cobra.Command {
 			if !cmd.Flags().Changed("name") {
 				opts.name = scaffold.DisplayName(args[0])
 			}
+			if err := opts.checkKind(cmd.Flags().Changed("module"), args[0]); err != nil {
+				return cliexit.Usage(err.Error())
+			}
 			return createPlugin(cmd, args[0], opts, h)
 		},
 	}
+	cmd.Flags().StringVar(&opts.kind, "kind", kindUI, "What to start: "+kindUI+" or "+kindResource)
 	cmd.Flags().StringVar(&opts.name, "name", "", "Name that people see; by default made from the id")
 	cmd.Flags().StringVar(&opts.dir, "dir", "", "Folder to create the plugin in; by default ./<plugin-id>")
-	cmd.Flags().BoolVar(&opts.noInstall, "no-install", false, "Do not run pnpm install")
+	cmd.Flags().StringVar(&opts.module, "module", "",
+		"Go module path of a plugin with a backend; by default "+moduleRoot+"<plugin-id>")
+	cmd.Flags().BoolVar(&opts.noInstall, "no-install", false, "Do not run go mod tidy and pnpm install")
 	return cmd
+}
+
+// checkKind refuses a kind that there is none of, and a module path where there is no Go or that Go would not take.
+func (o *newOptions) checkKind(moduleGiven bool, id string) error {
+	switch {
+	case o.kind != kindUI && o.kind != kindResource:
+		return errors.New("--kind is " + kindUI + " or " + kindResource)
+	case o.kind == kindUI && moduleGiven:
+		return errors.New("--module is for a plugin with a backend: --kind " + kindResource)
+	case !moduleGiven:
+		o.module = moduleRoot + id
+	case module.CheckImportPath(o.module) != nil:
+		return errors.New("--module is not a module path that Go takes, such as github.com/you/" + id)
+	}
+	return nil
 }
 
 // checkNewID is the id rule of the SDK and, on top, the marketplace's: no dot, and two characters or more.
@@ -135,21 +175,22 @@ func createPlugin(cmd *cobra.Command, id string, opts newOptions, h newHooks) er
 	if err := checkName(name); err != nil {
 		return cliexit.Usage(err.Error())
 	}
-	files, err := pluginFiles(id, name)
-	if err != nil {
-		return cliexit.Fail(cliexit.StatusFailure, codeNew, err.Error())
-	}
 	folder := opts.dir
 	if folder == "" {
 		folder = id
 	}
-	kept, err := writePlugin(folder, opts.dir != "", files, h)
-	if err != nil {
-		return err
-	}
 	absolute, err := filepath.Abs(folder)
 	if err != nil {
 		return failedNew(err)
+	}
+	workspace := opts.kind == kindResource && workspaceAbove(absolute)
+	files, err := pluginFiles(id, name, opts.kind, opts.module, workspace)
+	if err != nil {
+		return cliexit.Fail(cliexit.StatusFailure, codeNew, err.Error())
+	}
+	kept, err := writePlugin(folder, opts.dir != "", files, h)
+	if err != nil {
+		return err
 	}
 
 	var out strings.Builder
@@ -161,22 +202,66 @@ func createPlugin(cmd *cobra.Command, id string, opts newOptions, h newHooks) er
 		return cliexit.Exit(cliexit.StatusFailure)
 	}
 	if !opts.noInstall {
-		if err = install(cmd, folder, h); err != nil {
-			return err
+		steps := installs(folder, opts.kind)
+		for i := range steps {
+			if err = install(cmd, steps[i:], h); err != nil {
+				return err
+			}
 		}
 	}
 
-	out.Reset()
-	fmt.Fprintf(&out, "  cd %s\n", word(filepath.ToSlash(filepath.Join(folder, uiDir))))
-	if opts.noInstall {
-		out.WriteString("  pnpm install\n")
-	}
-	out.WriteString("  pnpm test\n  pnpm run build\n  ov plugin check ..\n")
-	fmt.Fprintf(&out, "  Omniview: Plugins > + > Link a development folder… > %s\n", printable(filepath.ToSlash(absolute)))
-	if _, err = io.WriteString(cmd.OutOrStdout(), out.String()); err != nil {
+	if _, err = io.WriteString(cmd.OutOrStdout(), nextSteps(folder, absolute, opts, workspace)); err != nil {
 		return cliexit.Exit(cliexit.StatusFailure)
 	}
 	return nil
+}
+
+// workspaceAbove says that the go command, run in folder, would use a workspace. It cannot list a plugin that was just
+// made, so go test and go build would refuse the plugin there.
+func workspaceAbove(folder string) bool {
+	switch set := os.Getenv("GOWORK"); set {
+	case "off":
+		return false
+	case "", "auto":
+	default:
+		return true
+	}
+	for dir := folder; ; dir = filepath.Dir(dir) {
+		if _, err := os.Stat(filepath.Join(dir, "go.work")); err == nil {
+			return true
+		}
+		if dir == filepath.Dir(dir) {
+			return false
+		}
+	}
+}
+
+// nextSteps is what to type next, from the folder that ov ran in.
+func nextSteps(folder, absolute string, opts newOptions, workspace bool) string {
+	var out strings.Builder
+	if opts.kind == kindResource {
+		fmt.Fprintf(&out, "  cd %s\n", word(filepath.ToSlash(folder)))
+		if opts.noInstall {
+			out.WriteString("  go mod tidy\n  cd ui\n  pnpm install\n  cd ..\n")
+		}
+		switch {
+		case !workspace:
+			out.WriteString("  go test ./...\n")
+		case runtime.GOOS == windows:
+			out.WriteString("  $env:GOWORK = 'off'\n  go test ./...\n")
+		default:
+			out.WriteString("  GOWORK=off go test ./...\n")
+		}
+		out.WriteString("  ov plugin check\n")
+	} else {
+		fmt.Fprintf(&out, "  cd %s\n", word(filepath.ToSlash(filepath.Join(folder, uiDir))))
+		if opts.noInstall {
+			out.WriteString("  pnpm install\n")
+		}
+		out.WriteString("  pnpm test\n  pnpm run build\n  ov plugin check ..\n")
+	}
+	fmt.Fprintf(&out, "  Omniview: Plugins > + > Link a development folder… > %s\n", printable(filepath.ToSlash(absolute)))
+	return out.String()
 }
 
 type pluginFile struct {
@@ -184,9 +269,9 @@ type pluginFile struct {
 	data []byte
 }
 
-// pluginFiles are the files of a new plugin: those of the template under its id and name, a README of its own and,
-// last, the manifest, so that a folder that holds half a plugin cannot be linked.
-func pluginFiles(id, name string) ([]pluginFile, error) {
+// pluginFiles are the files of a new plugin of one kind: those of its template under its id, name and module path, a
+// README of its own and, last, the manifest, so that a folder that holds half a plugin cannot be linked.
+func pluginFiles(id, name, kind, modulePath string, workspace bool) ([]pluginFile, error) {
 	yamlID, err := yamlScalar(id)
 	if err != nil {
 		return nil, err
@@ -195,43 +280,37 @@ func pluginFiles(id, name string) ([]pluginFile, error) {
 	if err != nil {
 		return nil, err
 	}
-	// One pass over each file: what replaces one string is never read for another.
-	replace := strings.NewReplacer(
+	// checkName lets no backslash and no line break through, so the quote is all that needs one.
+	quoted := "'" + strings.ReplaceAll(name, "'", `\'`) + "'"
+	files, err := templateFiles(kind, strings.NewReplacer(
 		"id: "+templateID, "id: "+yamlID,
 		"name: "+templateName, "name: "+yamlName,
 		// The name of package.json is not the bare id: a plugin called react would have the name of a package that the
 		// app shares, and its build refuses its own files as a copy of that package.
 		`"`+templateID+`"`, `"omniview-plugin-`+id+`"`,
 		"'"+templateID+"'", "'"+id+"'",
-		// checkName lets no backslash and no line break through, so the quote is all that needs one.
-		"'"+templateName+"'", "'"+strings.ReplaceAll(name, "'", `\'`)+"'",
-	)
-
-	var files []pluginFile
-	var manifest, packageJSON []byte
-	err = fs.WalkDir(templates.UI, templateDir, func(p string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
-			return err
-		}
-		data, err := templates.UI.ReadFile(p)
-		if err != nil {
-			return err
-		}
-		data = []byte(replace.Replace(string(data)))
-		switch file := strings.TrimPrefix(p, templateDir+"/"); file {
-		case manifestName:
-			manifest = data
-		default:
-			if file == path.Join(uiDir, "package.json") {
-				packageJSON = data
-			}
-			files = append(files, pluginFile{name: file, data: data})
-		}
-		return nil
-	})
+		"'"+templateName+"'", quoted,
+	), strings.NewReplacer(
+		resourceModule, modulePath,
+		"id: "+resourceID, "id: "+yamlID,
+		"name: "+resourceName, "name: "+yamlName,
+		`"`+resourceID+`"`, `"`+id+`"`,
+		"'"+resourceName+"'", quoted,
+	))
 	if err != nil {
 		return nil, err
 	}
+	var manifest, packageJSON []byte
+	files = slices.DeleteFunc(files, func(f pluginFile) bool {
+		switch f.name {
+		case manifestName:
+			manifest = f.data
+			return true
+		case path.Join(uiDir, "package.json"):
+			packageJSON = f.data
+		}
+		return false
+	})
 	pin, err := runtimePin(packageJSON)
 	if err != nil {
 		return nil, err
@@ -246,8 +325,16 @@ func pluginFiles(id, name string) ([]pluginFile, error) {
 	if meta.ID != id || meta.Name != name {
 		return nil, errors.New("plugin.yaml would not hold the id and the name as given")
 	}
-	readme := fmt.Sprintf(newReadme, markdown(name), meta.Description, id)
-	return append(files, pluginFile{name: readmeName, data: []byte(readme)},
+	readme := fmt.Appendf(nil, newReadme, markdown(name), meta.Description, id)
+	if kind == kindResource {
+		goEnv := ""
+		if workspace {
+			goEnv = "GOWORK=off "
+		}
+		readme = fmt.Appendf(nil, resourceReadme, markdown(name), meta.Description, id, goEnv)
+	}
+	return append(files,
+		pluginFile{name: readmeName, data: readme},
 		pluginFile{name: manifestName, data: manifest}), nil
 }
 
@@ -258,6 +345,56 @@ const newReadme = "# %s\n\n%s\n\n" +
 	"**Link a development folder…**, and pick the folder that holds `plugin.yaml`.\n\n" +
 	"## Pack it\n\n```sh\n(cd ui && pnpm run build)\nov plugin pack --version 0.1.0\n" +
 	"ov plugin verify dist/%s.tar.gz\n```\n"
+
+const resourceReadme = "# %s\n\n%s\n\n" +
+	"`pkg/` is the backend: `provider.go` says which types there are and reads them. `ui/` is what the plugin adds to " +
+	"the window; its entry `Notes` opens the app's own list of the type.\n\n" +
+	"## Test\n\n```sh\ngo mod tidy\n%[4]sgo test ./...\n(cd ui && pnpm install && pnpm test && pnpm run build)\n" +
+	"ov plugin check\n```\n\nCommit `go.sum` and `ui/pnpm-lock.yaml`.\n\n" +
+	"## Run it in Omniview\n\nIn the desktop app of an Omniview with the new interface: **Plugins**, **+**, " +
+	"**Link a development folder…**, and pick the folder that holds `plugin.yaml`.\n\n" +
+	"## Pack it\n\n```sh\nmkdir -p build/$(go env GOOS)_$(go env GOARCH)\n" +
+	"%[4]sgo build -o build/$(go env GOOS)_$(go env GOARCH)/plugin ./pkg\n(cd ui && pnpm run build)\n" +
+	"ov plugin pack --binaries build --version 0.1.0\n" +
+	"ov plugin verify dist/%[3]s-$(go env GOOS)_$(go env GOARCH).tar.gz\n```\n"
+
+// templateFiles are the files of the template of the kind, each with its own strings replaced. Each replacer goes over
+// a file once: what replaces one string is never read for another.
+func templateFiles(kind string, ui, resource *strings.Replacer) ([]pluginFile, error) {
+	var files []pluginFile
+	add := func(source fs.ReadFileFS, from, to string, replace *strings.Replacer) error {
+		data, err := source.ReadFile(from)
+		if err == nil {
+			files = append(files, pluginFile{name: to, data: []byte(replace.Replace(string(data)))})
+		}
+		return err
+	}
+	// Of a plugin with a backend the UI template gives what builds a UI, and nothing of what it draws.
+	err := fs.WalkDir(templates.UI, templateDir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		to := strings.TrimPrefix(p, templateDir+"/")
+		if kind == kindResource && (to == manifestName || strings.HasPrefix(to, uiDir+"/src/")) {
+			return nil
+		}
+		return add(templates.UI, p, to, ui)
+	})
+	if err != nil || kind != kindResource {
+		return files, err
+	}
+	err = fs.WalkDir(templates.Resource, resourceDir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		to := strings.TrimPrefix(p, resourceDir+"/")
+		if to == goModName+".txt" {
+			to = goModName
+		}
+		return add(templates.Resource, p, to, resource)
+	})
+	return files, err
+}
 
 // yamlScalar is s as a YAML string: quoted where a reader would take it for something else.
 func yamlScalar(s string) (string, error) {
@@ -330,7 +467,8 @@ func writePlugin(folder string, mayExist bool, files []pluginFile, h newHooks) (
 	err = c.Mkdir(uiDir)
 	for i := 0; err == nil && i < len(files); i++ {
 		file := files[i]
-		if file.name == readmeName && slices.Contains(kept, readmeName) {
+		// What the repository already has is the author's: its README and its .gitignore stay.
+		if slices.Contains(kept, file.name) {
 			continue
 		}
 		if dir := path.Dir(file.name); dir != "." {
@@ -426,17 +564,51 @@ func failedNew(err error) error {
 	return cliexit.Fail(cliexit.StatusFailure, codeNew, printable(err.Error()))
 }
 
-// install runs pnpm install in the ui/ folder of the plugin. pnpm gets fixed arguments only, so that nothing the
+// step is a program that fetches what a new plugin needs, run in dir. Its arguments are fixed, so that nothing the
 // author typed is on its command line, which a Windows .cmd file would read again.
-func install(cmd *cobra.Command, folder string, h newHooks) error {
-	ui := filepath.Join(folder, uiDir)
-	later := "; the files are kept. Run pnpm install in " + printable(filepath.ToSlash(ui))
-	pnpm, err := exec.LookPath("pnpm")
-	if err != nil {
-		return cliexit.Fail(cliexit.StatusFailure, "install",
-			"pnpm was not found (install it with: npm install -g pnpm)"+later)
+type step struct {
+	dir, program string
+	args, env    []string
+	// shown is the command as a person types it, and missing says how to get the program.
+	shown, missing string
+}
+
+// command is the line that a person runs when the step failed.
+func (s step) command() string { return s.shown + " in " + printable(filepath.ToSlash(s.dir)) }
+
+// installs are the steps of a new plugin of the kind, in order.
+func installs(folder, kind string) []step {
+	pnpm := step{
+		dir: filepath.Join(folder, uiDir), program: "pnpm",
+		// A new plugin has no lockfile, which pnpm in CI would otherwise refuse.
+		args: []string{"install", "--no-frozen-lockfile"}, shown: "pnpm install",
+		missing: "install it with: npm install -g pnpm",
 	}
-	if _, err = fmt.Fprintln(cmd.ErrOrStderr(), "Installing the packages with pnpm…"); err != nil {
+	if kind != kindResource {
+		return []step{pnpm}
+	}
+	// A workspace file of a folder above is not the plugin's, and the app builds it without.
+	tidy := step{
+		dir: folder, program: "go", args: []string{"mod", "tidy"}, env: []string{"GOWORK=off"},
+		shown:   "go mod tidy",
+		missing: "install it from https://go.dev/dl/",
+	}
+	return []step{tidy, pnpm}
+}
+
+// install runs the first of the steps that are left, and says all of them when it fails.
+func install(cmd *cobra.Command, left []step, h newHooks) error {
+	s := left[0]
+	commands := make([]string, len(left))
+	for i, next := range left {
+		commands[i] = next.command()
+	}
+	later := "; the files are kept. Run " + strings.Join(commands, ", then ")
+	program, err := exec.LookPath(s.program)
+	if err != nil {
+		return cliexit.Fail(cliexit.StatusFailure, "install", s.program+" was not found ("+s.missing+")"+later)
+	}
+	if _, err = fmt.Fprintln(cmd.ErrOrStderr(), "Running "+s.shown+"…"); err != nil {
 		return cliexit.Exit(cliexit.StatusFailure)
 	}
 	deadline := installDeadline
@@ -446,19 +618,19 @@ func install(cmd *cobra.Command, folder string, h newHooks) error {
 	ctx, cancel := context.WithTimeout(cmd.Context(), deadline)
 	defer cancel()
 	output := &childproc.Tail{Limit: installTail}
-	// A new plugin has no lockfile, which pnpm in CI would otherwise refuse.
-	run := exec.CommandContext(ctx, pnpm, "install", "--no-frozen-lockfile")
-	run.Dir, run.Stdout, run.Stderr, run.WaitDelay = ui, output, output, installWait
+	run := exec.CommandContext(ctx, program, s.args...)
+	run.Dir, run.Stdout, run.Stderr, run.WaitDelay = s.dir, output, output, installWait
+	run.Env = append(os.Environ(), s.env...)
 	err = childproc.Run(run)
 	if err == nil || errors.Is(err, exec.ErrWaitDelay) && ctx.Err() == nil {
 		return nil
 	}
-	why := "pnpm install failed (" + err.Error() + ")"
+	why := s.shown + " failed (" + err.Error() + ")"
 	switch {
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
-		why = fmt.Sprintf("pnpm install did not end within %s", deadline)
+		why = fmt.Sprintf("%s did not end within %s", s.shown, deadline)
 	case ctx.Err() != nil:
-		why = "pnpm install was interrupted"
+		why = s.shown + " was interrupted"
 	}
 	if _, werr := io.WriteString(cmd.ErrOrStderr(), lastLines(output.Bytes(), installLines)); werr != nil {
 		return cliexit.Exit(cliexit.StatusFailure)
@@ -474,7 +646,8 @@ func lastLines(output []byte, n int) string {
 	lines := strings.Split(strings.TrimRight(escapes.ReplaceAllString(string(output), ""), "\r\n"), "\n")
 	var out strings.Builder
 	for _, line := range lines[max(0, len(lines)-n):] {
-		if line = strings.TrimRight(printable(line), " ?"); line != "" {
+		// A tab is how go sets a reason apart, not something to replace with a mark.
+		if line = strings.TrimRight(printable(strings.ReplaceAll(line, "\t", " ")), " ?"); line != "" {
 			out.WriteString("  " + line + "\n")
 		}
 	}
@@ -500,9 +673,9 @@ func word(path string) string {
 	}
 	plain := func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) || strings.ContainsRune("._-/", r) }
 	switch {
-	case !strings.ContainsFunc(path, func(r rune) bool { return !plain(r) }) && runtime.GOOS != "windows":
+	case !strings.ContainsFunc(path, func(r rune) bool { return !plain(r) }) && runtime.GOOS != windows:
 		return path
-	case runtime.GOOS != "windows":
+	case runtime.GOOS != windows:
 		return "'" + strings.ReplaceAll(path, "'", `'\''`) + "'"
 	// cmd.exe knows only double quotes, in which PowerShell still expands $ and a backtick.
 	case strings.ContainsAny(path, "$`"):

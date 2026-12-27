@@ -18,14 +18,20 @@ const maxReadme = 256 << 10
 // githubRepository is the one form of a repository that the marketplace keeps.
 var githubRepository = regexp.MustCompile(`^https://github\.com/[A-Za-z0-9-]{1,39}/[A-Za-z0-9._-]{1,100}(\.git)?$`)
 
-// templateDescription is the description that ov plugin new writes and that its author is to replace.
-func templateDescription() string {
-	var meta config.PluginMeta
-	data, err := fs.ReadFile(templates.UI, "ui/plugin.yaml")
-	if err != nil || meta.Load(bytes.NewReader(data)) != nil {
-		return ""
+// templateDescriptions are the descriptions that ov plugin new writes and that an author is to replace.
+func templateDescriptions() []string {
+	var out []string
+	for _, template := range []struct {
+		files fs.FS
+		name  string
+	}{{templates.UI, "ui/plugin.yaml"}, {templates.Resource, "resource/plugin.yaml"}} {
+		var meta config.PluginMeta
+		data, err := fs.ReadFile(template.files, template.name)
+		if err == nil && meta.Load(bytes.NewReader(data)) == nil && meta.Description != "" {
+			out = append(out, meta.Description)
+		}
 	}
-	return meta.Description
+	return out
 }
 
 // checkPublish says what would keep the plugin from being published, or from being shown well: warnings, and errors
@@ -60,7 +66,7 @@ func (c *checker) checkPublish() outcome {
 	if meta.IconURL == "" {
 		say(RuleIcon, manifestName, "There is no icon_url, so the listing has no picture.")
 	}
-	if placeholder := templateDescription(); placeholder != "" {
+	for _, placeholder := range templateDescriptions() {
 		if meta.Description == placeholder {
 			say(RulePlaceholder, manifestName, "The description is the text of the template.")
 		}

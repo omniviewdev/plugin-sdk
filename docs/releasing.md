@@ -103,3 +103,5 @@ line, checks a plugin made with that version first, and changes nothing else of 
 request. When the newest cannot be used (it does not fit, npm does not hold it whole, or the three differ there),
 `--write` keeps the pin, judges it as a dry run does, and says why. The line is npm `latest` once all three have a stable release of 0.37.0 or newer under it, and `nightly` until
 then. When it first becomes `latest`, take "nightly" out of `templates/ui/README.md`.
+
+The Go template of `ov plugin new --kind resource`, `templates/resource/go.mod.txt`, requires the plugin-sdk of the release itself. A dry run refuses another version; `--write` sets it, in the pull request that writes the CHANGELOG.

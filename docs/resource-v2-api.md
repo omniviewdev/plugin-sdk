@@ -65,7 +65,7 @@ Choose either composition:
 1. Use `NewController(Config[T])` for callback dispatch, catalog binding epochs, admission, and result fences.
 2. Implement `Provider` directly when you own those behaviors. See [custom provider generations](resource-v2-contracts.md#route-qualified-admission).
 
-A controller without `Lifecycle` is valid. Its operation callbacks receive a nil client. Start with the [embedded notes plugin](quickstart.md); use [connections](connections.md) only when you need managed clients.
+A controller without `Lifecycle` is valid. Its operation callbacks receive a nil client. Start with the [embedded notes plugin](../examples/resource-plugin); use [connections](connections.md) only when you need managed clients.
 
 ### Operation capability lookup
 

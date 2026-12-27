@@ -19,11 +19,14 @@ More groups are added to this table as they ship.
 
 ```sh
 ov plugin new release-notes                       # ./release-notes, named Release Notes
+ov plugin new notes-api --kind resource           # with a Go backend and a list
 ov plugin new release-notes --name "Ship log"
 ov plugin new release-notes --dir ../notes-repo   # a folder of your choice
 ```
 
 It writes a plugin that is only UI, from [`templates/ui`](../templates/ui/README.md): one page, one tab on each Kubernetes Deployment, their tests and a short README. Then it runs `pnpm install` in `ui/`, which needs Node 22.12 or newer, pnpm and the npm registry. For a theme use [`ov theme new`](themes.md), for an agent pack [`ov agent new`](agent-packs.md).
+
+With `--kind resource` it writes a plugin with a Go backend: one connection, one type that the app lists, and a page. Then it runs `go mod tidy`, which needs Go and the module proxy, before `pnpm install`. `--module` names the Go module; by default it is `omniview.local/<id>`. The [quickstart](quickstart.md) walks through it.
 
 The id is the one argument: two to 63 lower-case letters, digits and hyphens. It cannot change after the plugin is first installed. `--name` is what people see, by default made from the id.
 

@@ -107,7 +107,9 @@ type Plan struct {
 	// MovedPins names the pins that --write replaced, as package@version; a release with such is not yet clear to tag.
 	MovedPins []string
 	// Released names the files of the latest release that --write added to internal/compat/released.
-	Released    []string
+	Released []string
+	// MovedSDK is the plugin-sdk that the Go template required before --write made it require this release.
+	MovedSDK    string
 	TagCommand  string
 	PushCommand string
 }
@@ -184,6 +186,14 @@ func Run(ctx context.Context, opts Options, tools ProtoTools) (Plan, error) {
 		return Plan{}, refuse(ReasonPins,
 			"--write moves %s to %s: merge that first, then ask for the index", templatePins, template.version)
 	}
+	sdk, err := checkSDKPin(opts.Dir, plan.Tag, opts.Write)
+	if err != nil {
+		return Plan{}, err
+	}
+	if sdk.was != "" && opts.IndexOut != "" {
+		return Plan{}, refuse(ReasonPins,
+			"--write moves %s to %s: merge that first, then ask for the index", templateGoMod, plan.Tag)
+	}
 	var report strings.Builder
 	if err = ProtoCheck(ctx, ProtoOptions{Dir: opts.Dir, Previous: plan.Latest, Stdout: &report}, tools); err != nil {
 		return Plan{}, refuse(ReasonCheck, "%v against %s: run hack/proto-check.sh for the report", err, plan.Latest)
@@ -215,6 +225,12 @@ func Run(ctx context.Context, opts Options, tools ProtoTools) (Plan, error) {
 			return Plan{}, err
 		}
 		plan.MovedPins = template.old
+	}
+	if sdk.was != "" {
+		if err = writeSDKPin(opts.Dir, sdk); err != nil {
+			return Plan{}, err
+		}
+		plan.MovedSDK = sdk.was
 	}
 	if opts.IndexOut != "" {
 		if err = writeStampedIndex(opts.Dir, indexOut, plan); err != nil {
@@ -338,6 +354,9 @@ func say(opts Options, plan Plan, report string) {
 			wrote = append(wrote, templatePins)
 		}
 		wrote = append(wrote, plan.Released...)
+		if plan.MovedSDK != "" {
+			wrote = append(wrote, templateGoMod)
+		}
 		if opts.IndexOut != "" {
 			wrote = append(wrote, opts.IndexOut)
 		}
@@ -361,6 +380,10 @@ func say(opts Options, plan Plan, report string) {
 	}
 	_, _ = fmt.Fprintf(out, "\n%s\n", report)
 	_, _ = fmt.Fprintf(out, "%s\n", plan.Section)
+	if plan.MovedSDK != "" {
+		_, _ = fmt.Fprintf(out, "%s requires plugin-sdk %s now (it required %s): merge it with the section.\n\n",
+			templateGoMod, plan.Tag, plan.MovedSDK)
+	}
 	switch {
 	case plan.InChangelog:
 		_, _ = fmt.Fprintf(out, "CHANGELOG.md already has this section.\n\n")

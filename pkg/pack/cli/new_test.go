@@ -1,15 +1,19 @@
 package cli_test
 
 import (
+	"fmt"
 	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	xmodule "golang.org/x/mod/module"
+	"golang.org/x/mod/semver"
 
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 )
@@ -167,6 +171,7 @@ func TestNewInAFreshRepositoryKeepsItsFiles(t *testing.T) {
 	require.NoError(t, os.WriteFile(".git/HEAD", []byte("ref: refs/heads/main\n"), 0o600))
 	require.NoError(t, os.WriteFile("README.md", []byte("my own readme"), 0o600))
 	require.NoError(t, os.WriteFile("LICENSE", []byte("my licence"), 0o600))
+	require.NoError(t, os.WriteFile(".gitignore", []byte("mine/\n"), 0o600))
 	// What a desktop leaves in a folder it has shown.
 	for _, left := range []string{".DS_Store", "Thumbs.db", "Desktop.ini"} {
 		require.NoError(t, os.WriteFile(left, []byte("system"), 0o600))
@@ -174,10 +179,11 @@ func TestNewInAFreshRepositoryKeepsItsFiles(t *testing.T) {
 
 	status, out, diagnostics := run(t, "new", "notes", "--dir", ".", "--no-install")
 	require.Zero(t, status, diagnostics)
-	require.Contains(t, out, "kept LICENSE\nkept README.md\n")
+	require.Contains(t, out, "kept .gitignore\nkept LICENSE\nkept README.md\n")
 	files := tree(t, dir)
 	require.Equal(t, "my own readme", files["README.md"])
 	require.Equal(t, "my licence", files["LICENSE"])
+	require.Equal(t, "mine/\n", files[".gitignore"])
 	require.Equal(t, "notes", manifestOf(t, ".").ID)
 
 	// A second run finds a folder that holds more.
@@ -310,5 +316,131 @@ func TestNewWithoutPnpmKeepsTheFilesAndSaysWhatToRun(t *testing.T) {
 	require.Equal(t, 5, status)
 	require.Contains(t, diagnostics, "pnpm was not found")
 	require.Contains(t, diagnostics, "Run pnpm install in notes/ui")
+	require.Equal(t, "notes", manifestOf(t, "notes").ID)
+}
+
+func TestNewResourceHoldsNoStringOfTheTemplate(t *testing.T) {
+	for id, module := range map[string]string{"x-api": "", "true": "github.com/someone/true-notes"} {
+		t.Run(id, func(t *testing.T) {
+			t.Chdir(t.TempDir())
+			args := []string{"new", id, "--kind", "resource", "--no-install", "--name", `Ann's "notes": API`}
+			if module != "" {
+				args = append(args, "--module", module)
+			} else {
+				module = "omniview.local/" + id
+			}
+			status, out, diagnostics := run(t, args...)
+			require.Zero(t, status, diagnostics)
+			require.Contains(t, out, "go mod tidy")
+			files := tree(t, id)
+			for name, content := range files {
+				for _, left := range []string{"template-resource", "Template Resource", "template-ui", "Template UI"} {
+					require.NotContains(t, content, left, name)
+				}
+			}
+			meta := manifestOf(t, id)
+			require.Equal(t, id, meta.ID)
+			require.Equal(t, []string{"resource", "ui"}, meta.Capabilities)
+			require.Contains(t, files["go.mod"], "module "+module+"\n")
+			require.Contains(t, files["pkg/provider.go"], `pluginID = "`+id+`"`)
+			require.Contains(t, files["ui/package.json"], `"name": "omniview-plugin-`+id+`"`)
+			// A released SDK: never the version that a build of ov from a clone would call itself.
+			requireLine := regexp.MustCompile(`require github\.com/omniviewdev/plugin-sdk (\S+)\n`)
+			required := requireLine.FindStringSubmatch(files["go.mod"])
+			require.NotNil(t, required, files["go.mod"])
+			require.True(t, semver.IsValid(required[1]) && !xmodule.IsPseudoVersion(required[1]), required[1])
+			require.NotContains(t, files, "go.mod.txt")
+			require.NotContains(t, files, "ui/src/extension.ts")
+		})
+	}
+}
+
+// The README has the author make build/ and dist/ in the plugin folder: neither is to be committed.
+func TestNewIgnoresWhatBuildingAndPackingMake(t *testing.T) {
+	for _, kind := range []string{"ui", "resource"} {
+		t.Run(kind, func(t *testing.T) {
+			t.Chdir(t.TempDir())
+			status, _, diagnostics := run(t, "new", "notes", "--kind", kind, "--no-install")
+			require.Zero(t, status, diagnostics)
+			require.Subset(t, strings.Split(tree(t, "notes")[".gitignore"], "\n"), []string{"build/", "dist/"})
+		})
+	}
+}
+
+// A go.work above the folder cannot list a plugin that was just made: go test and go build refuse it there.
+func TestNewTurnsTheWorkspaceOffInTheGoCommandsItPrints(t *testing.T) {
+	off := "GOWORK=off go test ./...\n"
+	if runtime.GOOS == "windows" {
+		off = "$env:GOWORK = 'off'\n  go test ./...\n"
+	}
+	for _, above := range []bool{true, false} {
+		t.Run(fmt.Sprint("go.work above: ", above), func(t *testing.T) {
+			dir := t.TempDir()
+			t.Chdir(dir)
+			t.Setenv("GOWORK", "")
+			require.NoError(t, os.Mkdir("plugins", 0o700))
+			if above {
+				require.NoError(t, os.WriteFile("go.work", []byte("go 1.26\n"), 0o600))
+			}
+			t.Chdir(filepath.Join(dir, "plugins"))
+			status, out, diagnostics := run(t, "new", "notes", "--kind", "resource", "--no-install")
+			require.Zero(t, status, diagnostics)
+			readme := tree(t, "notes")["README.md"]
+			if above {
+				require.Contains(t, out, off)
+				require.Contains(t, readme, "\nGOWORK=off go test ./...\n")
+				require.Contains(t, readme, "\nGOWORK=off go build ")
+			} else {
+				require.Contains(t, out, "  go test ./...\n")
+				require.NotContains(t, out+readme, "GOWORK")
+			}
+		})
+	}
+}
+
+func TestNewRefusesAKindAndAModuleThatDoNotFit(t *testing.T) {
+	for _, args := range [][]string{
+		{"--kind", "theme"},
+		{"--module", "github.com/a/b"},
+		{"--kind", "resource", "--module", "has space"},
+		{"--kind", "resource", "--module", ""},
+	} {
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			dir := t.TempDir()
+			t.Chdir(dir)
+			status, _, diagnostics := run(t, append([]string{"new", "notes", "--no-install"}, args...)...)
+			require.Equal(t, 2, status, diagnostics)
+			require.Empty(t, tree(t, dir))
+		})
+	}
+}
+
+func TestNewResourceFetchesTheModulesAndThenThePackages(t *testing.T) {
+	// The stand-in for go is found before pnpm's, and writes where each ran and with which workspace.
+	pnpm(t, `echo "pnpm $@ $(basename "$PWD")" >> ../ran`)
+	bin := strings.Split(os.Getenv("PATH"), string(os.PathListSeparator))[0]
+	require.NoError(t, os.WriteFile(filepath.Join(bin, "go"),
+		[]byte("#!/bin/sh\necho \"go $@ $(basename \"$PWD\") GOWORK=$GOWORK\" >> ran\n"), 0o700))
+	t.Chdir(t.TempDir())
+	t.Setenv("GOWORK", "/somewhere/go.work")
+	status, out, diagnostics := run(t, "new", "notes", "--kind", "resource")
+	require.Zero(t, status, diagnostics)
+	require.Equal(t, "go mod tidy notes GOWORK=off\npnpm install --no-frozen-lockfile ui\n", tree(t, "notes")["ran"])
+	require.NotContains(t, out, "pnpm install")
+}
+
+func TestNewResourceKeepsTheFilesWhenGoFails(t *testing.T) {
+	pnpm(t, `echo ran > ran`)
+	bin := strings.Split(os.Getenv("PATH"), string(os.PathListSeparator))[0]
+	goStub := []byte("#!/bin/sh\nprintf 'go: no module\\n\\tbecause\\n' >&2\nexit 1\n")
+	require.NoError(t, os.WriteFile(filepath.Join(bin, "go"), goStub, 0o700))
+	t.Chdir(t.TempDir())
+	status, _, diagnostics := run(t, "new", "notes", "--kind", "resource")
+	require.Equal(t, 5, status)
+	// go indents its reasons with tabs.
+	require.Contains(t, diagnostics, "   because\n")
+	// Neither step has run.
+	require.Contains(t, diagnostics, "Run go mod tidy in notes, then pnpm install in notes/ui")
+	require.NotContains(t, tree(t, "notes"), "ui/ran")
 	require.Equal(t, "notes", manifestOf(t, "notes").ID)
 }

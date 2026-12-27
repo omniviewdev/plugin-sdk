@@ -19,9 +19,11 @@ import (
 // fixture is a throwaway repository with a bare origin of its own, never the real remote: every test makes one in a
 // temp dir, and the release code runs against it.
 type fixture struct {
-	t      *testing.T
-	origin string
-	dir    string
+	// ownGoMod is set by a test that writes the go.mod of the Go template itself.
+	ownGoMod bool
+	t        *testing.T
+	origin   string
+	dir      string
 }
 
 // isolatedEnvironment is the environment of a git that runs in the fixture: the caller's, without any GIT_ variable
@@ -150,6 +152,10 @@ func newFixture(t *testing.T) *fixture {
 	f := &fixture{t: t, origin: origin, dir: dir}
 	write(t, dir, "README.md", "readme\n")
 	write(t, dir, templateFile, templateJSON(nightly))
+	// The Go template requires the release that is asked for. It is kept out of the history, so that run can write it for
+	// each release that a test asks for and leave the tree clean.
+	write(t, dir, ".git/info/exclude", "/"+goModFile+"\n")
+	write(t, dir, goModFile, goModTemplate("v0.2.0"))
 	f.commitSnapshots("first", surface("sdk/a@1", 1, "rpc:a", "rpc:b"), surface("sdk/b@1", 0, "rpc:c"))
 	git(t, dir, "tag", "-a", "v0.1.0", "-m", "v0.1.0")
 	git(t, dir, "push", "-q", "origin", "main", "--tags")
@@ -189,6 +195,9 @@ func (r *recorder) tools() release.ProtoTools {
 func (f *fixture) run(options release.Options, tools release.ProtoTools) (release.Plan, error) {
 	f.t.Helper()
 	options.Dir = f.dir
+	if !f.ownGoMod {
+		write(f.t, f.dir, goModFile, goModTemplate("v"+strings.TrimPrefix(options.Version, "v")))
+	}
 	if options.Date == "" {
 		options.Date = "2026-01-02"
 	}

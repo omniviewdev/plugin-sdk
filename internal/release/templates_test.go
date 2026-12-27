@@ -23,6 +23,14 @@ const (
 	check = "bash hack/templates-check.sh"
 )
 
+// goModFile is the go.mod of the template with a backend, and goModTemplate one that requires the SDK at version.
+const goModFile = "templates/resource/go.mod.txt"
+
+func goModTemplate(version string) string {
+	return "module omniview.local/template-resource\n\ngo 1.27.0\n\n" +
+		"require github.com/omniviewdev/plugin-sdk " + version + "\n"
+}
+
 // templateJSON is a package.json of the template that pins the three packages at version.
 func templateJSON(version string) string {
 	return `{
@@ -187,6 +195,20 @@ func TestANewestThatCannotBeUsedDoesNotStopWrite(t *testing.T) {
 			f.kept(tc.npm, tc.why)
 		})
 	}
+}
+
+// A --write that can neither move the pin nor keep it says both reasons: the advice to run --write alone would be to do
+// what was just done.
+func TestWriteSaysWhyItCouldNotMoveEither(t *testing.T) {
+	f := newFixture(t)
+	c := published(newer)
+	for _, name := range []string{"@omniviewdev/kit", "@omniviewdev/runtime", "@omniviewdev/vite-plugin"} {
+		c.views[name] = view("0.36.0", newer, time.Now().Add(-40*24*time.Hour), nightly)
+	}
+	c.fail = map[string]error{check + " --app " + newer + " --pins " + newer: errors.New("exit status 1")}
+	_, err := f.run(release.Options{Version: "0.2.0", Write: true, NoFetch: true}, f.passing(c))
+	require.ErrorContains(t, err, "more than 30 days old")
+	require.ErrorContains(t, err, "and the newest of the line cannot be used either:")
 }
 
 func TestAPinThatIsGoneOrOldIsRefused(t *testing.T) {
@@ -377,4 +399,22 @@ func TestAChildThatHoldsTheOutputIsNotWaitedFor(t *testing.T) {
 	err := release.DefaultProtoTools().Run(ctx, t.TempDir(), &out, "/bin/sh", "-c", "sleep 60 & wait")
 	require.Error(t, err)
 	require.Less(t, time.Since(started), 30*time.Second)
+}
+
+// The plugin that the ov of a release writes is built with that release, so the template is to require it.
+func TestTheGoTemplateRequiresTheRelease(t *testing.T) {
+	f := newFixture(t)
+	f.ownGoMod = true
+	write(t, f.dir, goModFile, goModTemplate("v0.2.0"))
+	c := published(nightly)
+
+	_, err := f.run(release.Options{Version: "0.3.0", NoFetch: true}, f.passing(c))
+	require.ErrorContains(t, err, "requires plugin-sdk v0.2.0 and the release is v0.3.0: run with --write")
+
+	plan, err := f.run(release.Options{Version: "0.3.0", Write: true, NoFetch: true}, f.passing(c))
+	require.NoError(t, err)
+	require.Equal(t, "v0.2.0", plan.MovedSDK)
+	data, err := os.ReadFile(filepath.Join(f.dir, goModFile))
+	require.NoError(t, err)
+	require.Equal(t, goModTemplate("v0.3.0"), string(data))
 }
