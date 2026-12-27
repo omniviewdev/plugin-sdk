@@ -90,7 +90,9 @@ type clientSlot[T any] struct {
 	destroy      sync.Once
 	destroyErr   error
 	catalogNonce [32]byte
-	credentials  func(context.Context, time.Time) context.Context
+	// id is types.ConnectionStatus.ClientID: random, so that no client of this process or of another has it.
+	id          string
+	credentials func(context.Context, time.Time) context.Context
 }
 
 // credentialHook embeds a private slot; only the module-internal credential

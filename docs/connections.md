@@ -220,14 +220,12 @@ A server URL with a user in it gives an empty `Target` (unknown), because `http.
 - The SDK sends it only to a host that announced `FeatureConnectionWait`; an older host is sent the same status without it.
 - A host reads empty as "not said": from an older plugin, from one that does not know, and for a code of a later release. It then shows what it shows for any `PENDING`.
 
-## Say whether a start made the client
+## Tell one client from another
 
-The answer to `StartConnection` carries `types.ConnectionStatus.Client`: `types.ConnectionClientNew` when this call made the client, and `types.ConnectionClientRunning` when it found one, made or being made. A host uses it to tell a start that replaced a client from one that joined it, also where nothing that it can read of the connection changed.
+The answers of `StartConnection`, `CheckConnection` and `GetConnectionStatus` name their client in `types.ConnectionStatus.ClientID`. A host compares it with the ID it holds for the connection: equal is the client it knows, different is another one, and empty says nothing. After a start whose answer was lost, `GetConnectionStatus` asks without starting.
 
-- The SDK's controller sets it. A provider that implements `ConnectionLifecycle` itself sets it on the answer of `StartConnection`, and on no other.
-- Of all the starts that answer for one client, only the one that made it says `NEW`. That answer can be lost, as when its caller gives up, so a host that holds no client for the connection does not take `RUNNING` to mean that it knows the client.
-- The SDK sends it only to a host that announced `FeatureConnectionClient`; an older host is sent the same status without it.
-- A host reads empty as "not said", never as `RUNNING`: an older plugin says nothing.
+- The SDK's controller sets it, to a random ID for each client that it makes: none while the client is being made or when its start failed, and the same when only the name of the connection changes. A provider that implements `ConnectionLifecycle` itself sets its own: 1 to 64 of `[A-Za-z0-9._-]`, new for each client, and never derived from a credential.
+- The SDK sends it only to a host that announced `FeatureConnectionClientID`.
 
 ## Say what a connection was called before
 

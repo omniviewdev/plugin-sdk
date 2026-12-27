@@ -3,10 +3,12 @@ package proto_test
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"io/fs"
 	"log/slog"
 	"os"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -15,7 +17,7 @@ import (
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/reflect/protoregistry"
 
-	_ "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
+	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
 	_ "github.com/omniviewdev/plugin-sdk/proto/v1/activity"
 	_ "github.com/omniviewdev/plugin-sdk/proto/v1/common"
 	_ "github.com/omniviewdev/plugin-sdk/proto/v1/credential"
@@ -118,7 +120,7 @@ func TestEveryProtoFileIsRead(t *testing.T) {
 }
 
 // A delegation token is a bearer credential. A message that holds one, itself or in a message inside it, shows it
-// through no fmt verb, GoString or slog. String, prototext, protojson and encoding/json read the generated fields
+// through no fmt verb, GoString, slog or encoding/json. String, prototext and protojson read the generated fields
 // themselves and cannot be guarded.
 func TestNoMessageShowsItsDelegationToken(t *testing.T) {
 	found := map[protoreflect.FullName]bool{}
@@ -158,18 +160,37 @@ func requireGuarded(t *testing.T, message any) {
 	if assert.True(t, ok, "%s has no GoString", name) {
 		requireNoToken(t, name+" GoString", stringer.GoString())
 	}
-	// A message inside a slice is formatted by the one around it, so it is asked there too.
-	for _, value := range []any{message, []any{message}} {
+	// A message inside a slice or a map is written by the one around it, so it is asked there too. A logger that
+	// asks no LogValue of what is inside, as the JSON handler of slog, encodes it with encoding/json.
+	slice := reflect.Append(reflect.MakeSlice(reflect.SliceOf(reflect.TypeOf(message)), 0, 1), reflect.ValueOf(message))
+	for _, value := range []any{message, []any{message}, slice.Interface(), map[string]any{"message": message}} {
 		for _, verb := range []string{"%v", "%+v", "%#v", "%s", "%x", "%X", "%q", "%d"} {
 			requireNoToken(t, name+" "+verb, fmt.Sprintf(verb, value))
 		}
+		encoded, err := json.Marshal(value)
+		require.NoError(t, err)
+		requireNoToken(t, fmt.Sprintf("%T in JSON", value), string(encoded))
+		for handler, make := range map[string]func(*bytes.Buffer) slog.Handler{
+			"text": func(b *bytes.Buffer) slog.Handler { return slog.NewTextHandler(b, nil) },
+			"json": func(b *bytes.Buffer) slog.Handler { return slog.NewJSONHandler(b, nil) },
+		} {
+			var out bytes.Buffer
+			slog.New(make(&out)).Info("rpc", "message", value)
+			requireNoToken(t, fmt.Sprintf("%T slog %s", value, handler), out.String())
+		}
 	}
-	for handler, make := range map[string]func(*bytes.Buffer) slog.Handler{
-		"text": func(b *bytes.Buffer) slog.Handler { return slog.NewTextHandler(b, nil) },
-		"json": func(b *bytes.Buffer) slog.Handler { return slog.NewJSONHandler(b, nil) },
+}
+
+// Only a message that holds a grant is written otherwise: the rest of them encode as they did.
+func TestAMessageWithoutATokenKeepsItsJSON(t *testing.T) {
+	input := &resourcepb.ActionInput{Action: "restart"}
+	for message, want := range map[any]string{
+		input: `{"action":"restart"}`,
+		&resourcepb.Request{Version: 5, Operation: &resourcepb.Request_Action{Action: input}}: `{"version":5,"Operation":{"Action":{"action":"restart"}}}`,
+		&resourcepb.ActionStreamRequest{Action: input}:                                        `{"action":{"action":"restart"}}`,
 	} {
-		var out bytes.Buffer
-		slog.New(make(&out)).Info("rpc", "message", message)
-		requireNoToken(t, name+" slog "+handler, out.String())
+		encoded, err := json.Marshal(message)
+		require.NoError(t, err)
+		require.JSONEq(t, want, string(encoded))
 	}
 }

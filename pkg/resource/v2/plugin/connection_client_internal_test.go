@@ -2,6 +2,7 @@ package plugin
 
 import (
 	"context"
+	"strings"
 	"sync"
 	"testing"
 
@@ -15,12 +16,18 @@ import (
 	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
 )
 
-// beforeConnectionClientAnnounces is what the client of SDK v0.77.0 announces.
-const beforeConnectionClientAnnounces = beforeConnectionWaitAnnounces +
+// beforeConnectionClientIDAnnounces is what the client of SDK v0.77.0 announces.
+const beforeConnectionClientIDAnnounces = beforeConnectionWaitAnnounces +
 	",actionReversedBy,startRefusal,connectionWait,streamWriteProof"
 
-// startedConnections is the plugin that most are: a controller, which makes and keeps the clients.
-func startedConnections(t *testing.T) *resourcev2.Controller[string] {
+// identifiedConnections is the plugin that most are: a controller, which makes and keeps the clients.
+func identifiedConnections(t *testing.T) *resourcev2.Controller[string] {
+	t.Helper()
+	return connectionsThatCreate(t, func(context.Context) error { return nil })
+}
+
+// connectionsThatCreate is identifiedConnections, each client of which is made once create returns.
+func connectionsThatCreate(t *testing.T, create func(context.Context) error) *resourcev2.Controller[string] {
 	t.Helper()
 	controller, err := resourcev2.NewController(resourcev2.Config[string]{
 		Catalog: func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
@@ -30,15 +37,15 @@ func startedConnections(t *testing.T) *resourcev2.Controller[string] {
 			LoadConnections: func(context.Context) ([]types.Connection, error) {
 				return []types.Connection{{ID: "a"}}, nil
 			},
-			CreateClient: func(context.Context, types.Connection) (*string, error) {
+			CreateClient: func(ctx context.Context, _ types.Connection) (*string, error) {
 				client := "native"
-				return &client, nil
+				return &client, create(ctx)
 			},
 			DestroyClient: func(context.Context, *string) error { return nil },
 			CheckConnection: func(_ context.Context, c types.Connection, _ *string) (types.ConnectionStatus, error) {
-				// A provider that says it of a check says nothing: a check makes no client.
+				// The controller keeps the clients, so what a provider says of one is not what is told.
 				return types.ConnectionStatus{
-					Connection: &c, Status: types.ConnectionStatusConnected, Client: types.ConnectionClientNew,
+					Connection: &c, Status: types.ConnectionStatusUnauthorized, ClientID: "of-the-provider",
 				}, nil
 			},
 		},
@@ -50,93 +57,135 @@ func startedConnections(t *testing.T) *resourcev2.Controller[string] {
 	return controller
 }
 
-func TestAStartSaysWhetherItMadeTheClient(t *testing.T) {
-	s := grpc.NewServer()
-	RegisterServer(s, startedConnections(t))
-	client := NewClient(pipe(t, s))
-	start := func() types.ConnectionClient {
-		t.Helper()
-		status, err := client.StartConnection(t.Context(), "a")
-		require.NoError(t, err)
-		require.Equal(t, types.ConnectionStatusConnected, status.Status)
-		return status.Client
-	}
-
-	require.Equal(t, types.ConnectionClientNew, start())
-	require.Equal(t, types.ConnectionClientRunning, start())
-	for _, call := range []func(context.Context, string) (types.ConnectionStatus, error){
-		client.CheckConnection, client.GetConnectionStatus,
-	} {
-		status, err := call(t.Context(), "a")
-		require.NoError(t, err)
-		require.Empty(t, status.Client)
-	}
-	_, err := client.StopConnection(t.Context(), "a")
+// clientID is the ID that call tells of the connection "a".
+func clientID(t *testing.T, call func(context.Context, string) (types.ConnectionStatus, error)) string {
+	t.Helper()
+	status, err := call(t.Context(), "a")
 	require.NoError(t, err)
-	require.Equal(t, types.ConnectionClientNew, start())
+	return status.ClientID
 }
 
-func TestStartsAtOnceMakeOneClient(t *testing.T) {
-	controller := startedConnections(t)
-	said := make([]types.ConnectionClient, 16)
+func TestTheAnswersOfAConnectionNameItsClient(t *testing.T) {
+	controller := identifiedConnections(t)
+	s := grpc.NewServer()
+	RegisterServer(s, controller)
+	client := NewClient(pipe(t, s))
+
+	require.Empty(t, clientID(t, client.CheckConnection), "there is no client yet")
+	require.Empty(t, clientID(t, client.GetConnectionStatus))
+	first := clientID(t, client.StartConnection)
+	require.NotEmpty(t, first)
+	require.Equal(t, first, clientID(t, client.StartConnection))
+	require.Equal(t, first, clientID(t, client.CheckConnection))
+	// A host whose start answer was lost asks without starting.
+	require.Equal(t, first, clientID(t, client.GetConnectionStatus))
+
+	_, err := client.StopConnection(t.Context(), "a")
+	require.NoError(t, err)
+	require.Empty(t, clientID(t, client.GetConnectionStatus))
+	stopped := clientID(t, client.StartConnection)
+	require.NotEmpty(t, stopped)
+	require.NotEqual(t, first, stopped)
+
+	_, err = controller.UpdateConnection(t.Context(), types.Connection{ID: "a", Data: map[string]any{"server": "b"}})
+	require.NoError(t, err)
+	changed := clientID(t, client.StartConnection)
+	require.NotEmpty(t, changed)
+	require.NotEqual(t, stopped, changed)
+
+	// Another name is the same client.
+	_, err = controller.UpdateConnection(t.Context(), types.Connection{
+		ID: "a", Name: "renamed", Data: map[string]any{"server": "b"},
+	})
+	require.NoError(t, err)
+	require.Equal(t, changed, clientID(t, client.StartConnection))
+
+	// A plugin that started again has other clients.
+	require.NotEqual(t, first, clientID(t, identifiedConnections(t).StartConnection))
+}
+
+func TestAClientThatIsNotMadeHasNoID(t *testing.T) {
+	making, made := make(chan struct{}), make(chan error)
+	controller := connectionsThatCreate(t, func(context.Context) error {
+		making <- struct{}{}
+		return <-made
+	})
+	s := grpc.NewServer()
+	RegisterServer(s, controller)
+	client := NewClient(pipe(t, s))
+
+	started := make(chan error)
+	go func() {
+		status, err := controller.StartConnection(t.Context(), "a")
+		assert.Empty(t, status.ClientID)
+		started <- err
+	}()
+	<-making
+	require.Empty(t, clientID(t, client.GetConnectionStatus), "the client is being made")
+	made <- resourcev2.NewError("UNAVAILABLE", "no")
+	require.Error(t, <-started)
+	require.Empty(t, clientID(t, client.GetConnectionStatus), "the start failed")
+}
+
+func TestStartsAtOnceNameOneClient(t *testing.T) {
+	controller := identifiedConnections(t)
+	said := make([]string, 16)
 	var starts sync.WaitGroup
 	for i := range said {
 		starts.Go(func() {
 			status, err := controller.StartConnection(t.Context(), "a")
 			assert.NoError(t, err)
-			said[i] = status.Client
+			said[i] = status.ClientID
 		})
 	}
 	starts.Wait()
-	made := 0
-	for _, client := range said {
-		if client == types.ConnectionClientNew {
-			made++
-			continue
-		}
-		require.Equal(t, types.ConnectionClientRunning, client)
+	require.NotEmpty(t, said[0])
+	for _, id := range said {
+		require.Equal(t, said[0], id)
 	}
-	require.Equal(t, 1, made)
 }
 
 // A status is decoded strictly, so a host from before the member is sent none.
-func TestOnlyAHostThatAnnouncedItIsToldOfTheClient(t *testing.T) {
+func TestOnlyAHostThatAnnouncedItIsToldTheClientID(t *testing.T) {
 	for name, c := range map[string]struct {
 		announced string
 		sent      bool
 	}{
-		"a host from before it": {beforeConnectionClientAnnounces, false},
-		"a host that reads it":  {"connectionClient", true},
+		"a host from before it": {beforeConnectionClientIDAnnounces, false},
+		"a host that reads it":  {"connectionClientId", true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s := grpc.NewServer()
-			RegisterServer(s, startedConnections(t))
+			RegisterServer(s, identifiedConnections(t))
 			conn := pipe(t, s)
 			host := rawClient{conn: conn, announced: []string{c.announced}}
-			out, err := resourcepb.NewResourceProviderClient(conn).Call(host.context(t), connectionRequest("start", "a"))
-			require.NoError(t, err)
-			data := string(out.GetConnection().GetStatusJson())
-			if c.sent {
-				require.Contains(t, data, `"client":"NEW"`)
-				return
+			for _, operation := range []string{"start", "check", "state"} {
+				out, err := resourcepb.NewResourceProviderClient(conn).Call(
+					host.context(t), connectionRequest(operation, "a"))
+				require.NoError(t, err)
+				data := string(out.GetConnection().GetStatusJson())
+				if c.sent {
+					require.Contains(t, data, `"clientId":"`)
+					continue
+				}
+				require.NotContains(t, data, "clientId")
 			}
-			require.NotContains(t, data, `"client"`)
 		})
 	}
 }
 
 // What a plugin on another SDK, or on none, could send. The plugin's own server is not asked here.
-func TestAClientThatIsNotSaidOrNotKnownIsNotSaid(t *testing.T) {
+func TestAClientIDThatIsNotOneIsNotSaid(t *testing.T) {
+	longest := strings.Repeat("a", 64)
 	for name, c := range map[string]struct {
-		operation string
-		sent      string
-		want      types.ConnectionClient
+		sent string
+		want string
 	}{
-		"a plugin from before it": {"start", "", ""},
-		"a new client":            {"start", `,"client":"NEW"`, types.ConnectionClientNew},
-		"a running one":           {"start", `,"client":"RUNNING"`, types.ConnectionClientRunning},
-		"a later code":            {"start", `,"client":"LATER"`, ""},
-		"of a check":              {"check", `,"client":"NEW"`, ""},
+		"a plugin from before it": {"", ""},
+		"an ID":                   {`,"clientId":"Ab3._-"`, "Ab3._-"},
+		"the longest":             {`,"clientId":"` + longest + `"`, longest},
+		"one byte more":           {`,"clientId":"` + longest + `a"`, ""},
+		"words":                   {`,"clientId":"token of alice"`, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			answer := func(context.Context, any, *grpc.UnaryServerInfo, grpc.UnaryHandler) (any, error) {
@@ -150,13 +199,9 @@ func TestAClientThatIsNotSaidOrNotKnownIsNotSaid(t *testing.T) {
 			s := grpc.NewServer(grpc.UnaryInterceptor(answer))
 			RegisterServer(s, newKeyedConnections())
 			client := NewClient(pipe(t, s))
-			call := client.StartConnection
-			if c.operation == "check" {
-				call = client.CheckConnection
-			}
-			got, err := call(t.Context(), "a")
-			require.NoError(t, err)
-			require.Equal(t, c.want, got.Client)
+			require.Equal(t, c.want, clientID(t, client.StartConnection))
+			require.Equal(t, c.want, clientID(t, client.CheckConnection))
+			require.Equal(t, c.want, clientID(t, client.GetConnectionStatus))
 		})
 	}
 }

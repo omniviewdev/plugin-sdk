@@ -73,7 +73,7 @@ func TestReleasesAndThisSDKReadEachOther(t *testing.T) {
 				address := serveThisSDK(t, answers.record, answers.recordStream)
 				require.Equal(t, networker.ReasonTargetScaledToZero, refusedStart(t, address))
 				require.Equal(t, types.ConnectionWaitsForLogin, checked(t, address))
-				require.Equal(t, types.ConnectionClientNew, started(t, address))
+				require.Equal(t, oneClient, started(t, address))
 				sent, _ := readWithThisSDK(t, address)
 				streamWithThisSDK(t, address)
 				maps.Copy(sent, answers.all())
@@ -379,7 +379,7 @@ func (provider) GetConnection(_ context.Context, id string) (types.Connection, e
 
 func (provider) StartConnection(_ context.Context, id string) (types.ConnectionStatus, error) {
 	status := pending(id)
-	status.Client = types.ConnectionClientNew
+	status.ClientID = oneClient
 	return status, nil
 }
 
@@ -407,13 +407,16 @@ func checked(t *testing.T, address string) types.ConnectionWait {
 	return status.WaitsFor
 }
 
+// oneClient is the ID that the plugin of this SDK gives its client.
+const oneClient = "one-client"
+
 // started is what a host of this SDK reads of the client that a start speaks of.
-func started(t *testing.T, address string) types.ConnectionClient {
+func started(t *testing.T, address string) string {
 	t.Helper()
 	status, err := dialConnections(t, address).StartConnection(t.Context(), "one")
 	require.NoError(t, err)
 	require.Equal(t, types.ConnectionStatusPending, status.Status)
-	return status.Client
+	return status.ClientID
 }
 
 func dialConnections(t *testing.T, address string) *resourceplugin.Client {

@@ -7,23 +7,21 @@ import (
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
 
-const connectionStartOperation = "start"
-
-// saidStatus is status with what the answer to operation may say beside its state: what it waits for, a code of the
-// set and only while it is PENDING, and where its client came from, a code of the set and only for a start. Both
-// sides ask it, because either may be built on another release.
-func saidStatus(operation string, status types.ConnectionStatus) types.ConnectionStatus {
+// saidStatus is status with what it may say beside its state: what it waits for, a code of the set and only while it
+// is PENDING, and the ID of its client, which has the form of an operation ID. Both sides ask it, because either may
+// be built on another release.
+func saidStatus(status types.ConnectionStatus) types.ConnectionStatus {
 	if status.Status != types.ConnectionStatusPending || !status.WaitsFor.Known() {
 		status.WaitsFor = ""
 	}
-	if operation != connectionStartOperation || !status.Client.Known() {
-		status.Client = ""
+	if status.ClientID != "" && resourcev2.ValidateOperationID(status.ClientID) != nil {
+		status.ClientID = ""
 	}
 	return status
 }
 
-// statusForHost is a connection result for the caller of ctx: a status says what it waits for, and where its client
-// came from, only to one that reads it, and the registered state, which is no check, says nothing of a wait.
+// statusForHost is a connection result for the caller of ctx: a status says what it waits for, and the ID of its
+// client, only to one that reads it, and the registered state, which is no check, says nothing of a wait.
 func statusForHost(ctx context.Context, operation string, value any) any {
 	status, ok := value.(types.ConnectionStatus)
 	if !ok {
@@ -32,8 +30,8 @@ func statusForHost(ctx context.Context, operation string, value any) any {
 	if operation == connectionStateOperation || !announcesFeature(ctx, resourcev2.FeatureConnectionWait) {
 		status.WaitsFor = ""
 	}
-	if !announcesFeature(ctx, resourcev2.FeatureConnectionClient) {
-		status.Client = ""
+	if !announcesFeature(ctx, resourcev2.FeatureConnectionClientID) {
+		status.ClientID = ""
 	}
-	return saidStatus(operation, status)
+	return saidStatus(status)
 }

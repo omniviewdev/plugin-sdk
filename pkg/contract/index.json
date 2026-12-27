@@ -181,7 +181,7 @@
         "traits"
       ],
       "direction": "both",
-      "digest": "sha256:d1e3391c73e3c4373f9882a2735d664db1d923b9ea2972e03102a8a8a8bce58a",
+      "digest": "sha256:8b57d62f243d5ace33d8b9f5d1270821c136717bdacce4b52f8d33b33455ac6c",
       "items": [
         {
           "key": "enum:omniview.sdk.common.v1.ConnectionAutoConnectRetry",
@@ -700,7 +700,7 @@
           "since": 9
         },
         {
-          "key": "negotiated:trait:connectionClient",
+          "key": "negotiated:trait:connectionClientId",
           "since": 23
         },
         {
@@ -872,7 +872,7 @@
           "since": 0
         },
         {
-          "key": "trait:connectionClient",
+          "key": "trait:connectionClientId",
           "since": 23
         },
         {
