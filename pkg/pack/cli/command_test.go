@@ -78,8 +78,12 @@ func TestVerifyReportsAndExitsByItsVerdict(t *testing.T) {
 func TestCommandsRefuseBadUse(t *testing.T) {
 	for _, args := range [][]string{
 		{"describe"}, {"describe", "a", "b"}, {"pack", "extra"}, {"pack", "--nope"},
-		{"pack", "--host", "x"}, {"pack", "--host-sdk", "x"}, {"verify"}, {"verify", "a", "--host", "x"},
+		{"pack", "--host-sdk", "x"}, {"verify"},
 		{"verify", "a", "--host-sdk", "x"}, {"verify", "a", "--format", "yaml"},
+		// An unset variable of a script leaves the flag empty, which is not the same as not asking for a host.
+		{"pack", "--host", ""}, {"pack", "--host-sdk", ""}, {"verify", "a", "--host", ""},
+		{"verify", "a", "--host-sdk", ""}, {"verify", "a", "--host", "", "--host-sdk", ""},
+		{"verify", "a", "--host", "x", "--host-sdk", ""},
 	} {
 		status, _, _ := run(t, args...)
 		require.Equal(t, cliexit.StatusUsage, status, "%v", args)

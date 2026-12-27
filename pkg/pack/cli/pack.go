@@ -20,6 +20,9 @@ func packCommand() *cobra.Command {
 			"--dir and the binary of this system in describe mode.",
 		Args: exactly(0),
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if err := emptyHost(cmd); err != nil {
+				return err
+			}
 			if !cmd.Flags().Changed("ui") {
 				opts.UI = filepath.Join(opts.Dir, "ui", "dist")
 			}
@@ -50,8 +53,8 @@ func packCommand() *cobra.Command {
 	flags.StringVar(&opts.Out, "out", "", "folder for the archives (default <dir>/dist)")
 	flags.StringVar(&opts.Version, "version", "", "version to stamp into the packed files")
 	flags.StringVar(&opts.ID, "id", "", "plugin id to stamp into the packed files")
-	flags.StringVar(&opts.Host, "host", "", "contract index folder of a host to check against")
-	flags.StringVar(&opts.HostSDK, "host-sdk", "", "folder of the plugin-sdk module that the host pins")
+	flags.StringVar(&opts.Host, "host", "", hostUsage)
+	flags.StringVar(&opts.HostSDK, "host-sdk", "", hostSDKUsage)
 	flags.BoolVar(&opts.FactsOnly, "facts-only", false, "write <out>/contract.json and no archive")
 	flags.BoolVar(&opts.SourceMaps, "source-maps", false, "pack source maps, which publishes the source they hold")
 	return command

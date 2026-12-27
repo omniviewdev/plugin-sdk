@@ -24,11 +24,12 @@ import (
 	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 )
 
-// VerifyOptions is what Verify is given: an archive and, to judge its surfaces, a host's two folders.
+// VerifyOptions is what Verify is given: an archive and, to judge its surfaces, what says what a host offers.
 type VerifyOptions struct {
 	// Archive is a plugin archive, or the folder of an unpacked one.
 	Archive string
-	// Host is a contractindex folder and HostSDK the SDK module folder that the host pins; both or neither.
+	// Host is a contractindex folder and HostSDK the SDK module folder that the host pins. Host alone is a
+	// @omniviewdev/runtime package or its dist/contract, which hold both.
 	Host, HostSDK string
 	// App is a build of Omniview, in place of the two folders; see ReadApp.
 	App *App
@@ -43,8 +44,18 @@ type VerifyOptions struct {
 // read is an *ArchiveError; what it finds in one is in the report.
 func Verify(ctx context.Context, opts VerifyOptions) (contract.VerifyReport, error) {
 	none := contract.VerifyReport{}
-	if (opts.Host == "") != (opts.HostSDK == "") || opts.App != nil && opts.Host != "" {
+	if opts.Host == "" && opts.HostSDK != "" || opts.App != nil && opts.Host != "" {
 		return none, ErrHostPair
+	}
+	switch {
+	case opts.Host != "" && opts.HostSDK == "":
+		app, _, err := hostAlone(opts.Host)
+		if err != nil {
+			return none, err
+		}
+		opts.App, opts.Host = app, ""
+	case opts.Host != "":
+		opts.Host = contractFolder(opts.Host)
 	}
 	if opts.buildInfo == nil {
 		opts.buildInfo = guardedBuildInfo
