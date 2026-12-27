@@ -232,7 +232,7 @@ func (o Object) typeIs(resourceType string) typed {
 	}
 	rest, kubernetes := strings.CutPrefix(resourceType, "k8s:")
 	if !kubernetes {
-		if versionedType.MatchString(resourceType) {
+		if serviceType.MatchString(resourceType) {
 			return isNot
 		}
 		return mayBe

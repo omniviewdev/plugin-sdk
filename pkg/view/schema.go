@@ -66,7 +66,7 @@ func Schema() ([]byte, error) {
 		memberProvider: obj{memberType: kwString, kwMinLength: 1},
 		memberType: obj{
 			memberType: kwString, kwMaxLength: MaxTypeBytes,
-			kwPattern: "^(" + kubernetesForm + "|" + versionedForm + "|" + wordForm + ")$",
+			kwPattern: "^(" + kubernetesForm + "|" + serviceForm + "|" + wordForm + ")$",
 		},
 		memberRepresentations: obj{
 			memberType: kwArray, kwMinItems: 1, kwMaxItems: MaxRepresentations, "uniqueItems": true,

@@ -328,13 +328,13 @@ func (d *decoder) view(root *yaml.Node) (View, int) {
 // The written forms of a type, as the catalogs of plugins write one.
 var (
 	kubernetesType = regexp.MustCompile(`^` + kubernetesForm + `$`)
-	versionedType  = regexp.MustCompile(`^` + versionedForm + `$`)
+	serviceType    = regexp.MustCompile(`^` + serviceForm + `$`)
 	wordType       = regexp.MustCompile(`^` + wordForm + `$`)
 )
 
 const (
 	kubernetesForm = `k8s:([a-z0-9]([a-z0-9.-]*[a-z0-9])?)?/[a-z][a-z0-9-]*`
-	versionedForm  = `[a-z][a-z0-9-]*::v[0-9]+::[A-Za-z][A-Za-z0-9]*`
+	serviceForm    = `[a-z][a-z0-9-]*::v[0-9]+::[A-Za-z][A-Za-z0-9]*`
 	wordForm       = `[a-z][a-z0-9_-]*`
 
 	hintTypeForms = "Write it as the provider's catalog does: k8s:<group>/<plural> such as k8s:/pods, " +
@@ -343,14 +343,14 @@ const (
 
 // typeForm reports a type that is not written as a catalog writes one. named says that the file has a provider.
 func (d *decoder) typeForm(node *yaml.Node, text, provider string, named bool) bool {
-	kubernetes, versioned := kubernetesType.MatchString(text), versionedType.MatchString(text)
+	kubernetes, service := kubernetesType.MatchString(text), serviceType.MatchString(text)
 	switch {
 	case provider == "kubernetes" && !kubernetes:
 		d.report(node.Line, "A type of Kubernetes is written k8s:<group>/<plural>.",
 			"Write it such as k8s:apps/deployments or k8s:/pods.")
-	case provider == "aws" && !versioned:
+	case provider == "aws" && !service:
 		d.report(node.Line, "A type of AWS is written <service>::v1::<Kind>.", "Write it such as elbv2::v1::LoadBalancer.")
-	case kubernetes || versioned || named && wordType.MatchString(text):
+	case kubernetes || service || named && wordType.MatchString(text):
 		return true
 	case wordType.MatchString(text):
 		d.report(node.Line, "A type that is a plain word names its plugin.",
