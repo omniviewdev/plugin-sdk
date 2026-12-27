@@ -93,6 +93,10 @@ func TestAMessageCannotDriveATerminalOrARunner(t *testing.T) {
 	long := clean(strings.Repeat("a", 2000) + " Did you mean 'title'?")
 	require.Less(t, len([]rune(long)), 600)
 	require.True(t, strings.HasSuffix(long, "Did you mean 'title'?"))
+	// Azure and TeamCity read their commands anywhere in a line.
+	require.Equal(t, "## vso[task.x] ## teamcity[y] ## [z]", clean("##vso[task.x] ##teamcity[y] ##[z]"))
+	// A value that is printed in a line of its own cannot make a second one.
+	require.Equal(t, "1 pass · 0 errors", oneLine("1\npass · 0 errors"))
 }
 
 func TestOrderPutsErrorsFirstDropsRepeatsAndStaysShort(t *testing.T) {

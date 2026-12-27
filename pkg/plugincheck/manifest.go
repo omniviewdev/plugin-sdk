@@ -111,17 +111,26 @@ func (c *checker) checkData(stage string) {
 	}
 }
 
-// hasMain is whether pkg/ holds a main package, which is what the app builds.
+// hasMain is whether pkg/ holds a main package, which is what the app builds. Only regular files of a bounded size are
+// read: the folder may come from anyone.
 func (c *checker) hasMain() bool {
-	files, err := filepath.Glob(filepath.Join(c.dir, "pkg", "*.go"))
+	info, err := os.Stat(filepath.Join(c.dir, "pkg"))
+	if err != nil || !info.IsDir() {
+		return false
+	}
+	files, err := os.ReadDir(filepath.Join(c.dir, "pkg"))
 	if err != nil {
 		return false
 	}
 	for _, file := range files {
-		if strings.HasSuffix(file, "_test.go") {
+		if name := file.Name(); !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
 			continue
 		}
-		parsed, parseErr := parser.ParseFile(token.NewFileSet(), file, nil, parser.PackageClauseOnly)
+		source, readErr := c.read("pkg/"+file.Name(), maxText)
+		if readErr != nil {
+			continue
+		}
+		parsed, parseErr := parser.ParseFile(token.NewFileSet(), file.Name(), source, parser.PackageClauseOnly)
 		if parseErr == nil && parsed.Name.Name == "main" {
 			return true
 		}

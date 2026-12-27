@@ -7,6 +7,7 @@ package plugincheck
 
 import (
 	"cmp"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -200,7 +201,7 @@ const (
 // finding is a finding in the shape every reader can show: one path, no control characters, a hint.
 func finding(stage, rule string, severity contract.Severity, file string, line int, message string) contract.Finding {
 	return contract.Finding{
-		Stage: stage, Rule: rule, Severity: severity, File: clean(file), Line: line, Message: clean(message),
+		Stage: stage, Rule: rule, Severity: severity, File: oneLine(file), Line: line, Message: clean(message),
 		Hint: hints[rule],
 	}
 }
@@ -224,9 +225,15 @@ func clean(message string) string {
 	return message
 }
 
-// defuse breaks what a CI runner would read as a command: "::" at the start of a line and "##[" anywhere.
+// oneLine is clean for a value that is printed within a line of the report.
+func oneLine(value string) string { return strings.ReplaceAll(clean(value), "\n", " ") }
+
+// marker is the start of a command that Azure Pipelines and TeamCity read anywhere in a line, such as "##vso[".
+var marker = regexp.MustCompile(`##([A-Za-z0-9_.]*\[)`)
+
+// defuse breaks what a CI runner would read as a command: "::" at the start of a line and "##…[" anywhere.
 func defuse(text string) string {
-	text = strings.ReplaceAll(text, "##[", "## [")
+	text = marker.ReplaceAllString(text, "## $1")
 	lines := strings.Split(text, "\n")
 	for i, line := range lines {
 		if rest, ok := strings.CutPrefix(strings.TrimLeft(line, " "), "::"); ok {

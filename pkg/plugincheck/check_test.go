@@ -70,6 +70,8 @@ func goFiles(into map[string]string, main string) map[string]string {
 
 const goMain = "package main\n\nfunc main() {}\n"
 
+const allScripts = `"typecheck": "x", "test": "x", "build": "x"`
+
 func write(t *testing.T, files map[string]string) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -302,10 +304,97 @@ func TestABackendWithNoMainPackageIsOneFinding(t *testing.T) {
 	}
 }
 
+// go list leaves out a main package that is for another system, or in a module of its own: the build must still say it.
+func TestABackendThatIsNotBuiltNeverExitsClean(t *testing.T) {
+	for name, change := range map[string]func(map[string]string){
+		"another system": func(f map[string]string) { f["pkg/main.go"] = "//go:build plan9\n\n" + goMain },
+		"its own module": func(f map[string]string) { f["pkg/go.mod"] = "module other\n\ngo 1.26\n" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			plugin := goFiles(files(), goMain)
+			plugin["plugin.yaml"] = strings.Replace(manifest, "[agent]", "[agent, resource]", 1)
+			change(plugin)
+			report := check(t, plugincheck.Options{Dir: write(t, plugin)})
+			require.Contains(t, rules(report), "error go.build", report.Findings)
+			require.Equal(t, contract.VerifyFail, report.Verdict)
+		})
+	}
+}
+
+// --quick is what one runs on a folder one does not trust.
+func TestASpecialFileInPkgCannotHoldTheCheck(t *testing.T) {
+	for name, create := range map[string]func(path string) error{
+		"a pipe":             func(path string) error { return syscall.Mkfifo(path, 0o600) },
+		"a link to no end":   func(path string) error { return os.Symlink("/dev/zero", path) },
+		"a folder of a name": func(path string) error { return os.Mkdir(path, 0o700) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			plugin := files()
+			plugin["plugin.yaml"] = strings.Replace(manifest, "[agent]", "[agent, resource]", 1)
+			dir := write(t, plugin)
+			require.NoError(t, os.Mkdir(filepath.Join(dir, "pkg"), 0o700))
+			require.NoError(t, create(filepath.Join(dir, "pkg", "main.go")))
+			done := runQuick(t, dir)
+			select {
+			case <-done:
+			case <-time.After(10 * time.Second):
+				t.Fatal("the check still reads")
+			}
+		})
+	}
+}
+
+func runQuick(t *testing.T, dir string) <-chan struct{} {
+	t.Helper()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_, _ = plugincheck.Run(context.Background(), plugincheck.Options{Dir: dir, Quick: true})
+	}()
+	return done
+}
+
+// A folder whose name a pattern would read as a set is a folder like another.
+func TestAFolderWithBracketsInItsName(t *testing.T) {
+	plugin := goFiles(files(), goMain)
+	plugin["plugin.yaml"] = strings.Replace(manifest, "[agent]", "[agent, resource]", 1)
+	dir := filepath.Join(t.TempDir(), "[x]")
+	require.NoError(t, os.CopyFS(dir, os.DirFS(write(t, plugin))))
+	require.NotContains(t, rules(check(t, plugincheck.Options{Dir: dir, Quick: true})), "error entry.missing")
+}
+
+// What go builds in is the check's own folder, which goes with it also when go is killed.
+func TestGoBuildsInTheChecksFolder(t *testing.T) {
+	said := filepath.Join(t.TempDir(), "said")
+	fake(t, "go", `echo "$GOTMPDIR" > `+said+`; exit 1`)
+	check(t, plugincheck.Options{Dir: write(t, goFiles(files(), goMain))})
+	data, err := os.ReadFile(said)
+	require.NoError(t, err)
+	require.Contains(t, string(data), "ov-check-")
+	require.NoDirExists(t, strings.TrimSpace(string(data)))
+}
+
+func TestAFloodOfErrorsIsCountedOnceAndStaysShort(t *testing.T) {
+	fake(t, "pnpm", `[ "$2" = typecheck ] || exit 0; i=0
+	while [ $i -lt 5000 ]; do echo "src/a.ts($i,1): error TS1: x"; i=$((i+1)); done; exit 1`)
+	began := time.Now()
+	report := check(t, plugincheck.Options{Dir: write(t, uiFiles(files(), allScripts))})
+	require.Less(t, time.Since(began), 30*time.Second)
+	require.Len(t, report.Findings, 100)
+	require.Equal(t, "902 more findings are not listed.", report.Findings[99].Message)
+}
+
+// A UI that nothing type-checks or tests has not passed either.
+func TestAUIWithNoTestOrTypecheckScriptIsSaid(t *testing.T) {
+	fake(t, "pnpm", "exit 0")
+	report := check(t, plugincheck.Options{Dir: write(t, uiFiles(files(), `"build": "vite build"`))})
+	require.ElementsMatch(t, []string{"warning ui.type", "warning ui.test"}, rules(report))
+}
+
 // Both builds run, so that one run says all.
 func TestABrokenBuildOfEachIsBothSaid(t *testing.T) {
-	fake(t, "pnpm", `echo "src/a.ts(3,1): error TS1005: ';' expected."; exit 1`)
-	plugin := goFiles(uiFiles(files(), `"typecheck": "tsc"`), "package main\n\nfunc main() {\n\tnope()\n}\n")
+	fake(t, "pnpm", `[ "$2" = typecheck ] || exit 0; echo "src/a.ts(3,1): error TS1005: ';' expected."; exit 1`)
+	plugin := goFiles(uiFiles(files(), allScripts), "package main\n\nfunc main() {\n\tnope()\n}\n")
 	report := check(t, plugincheck.Options{Dir: write(t, plugin)})
 	require.Equal(t, []string{"error go.build", "error ui.type"}, rules(report))
 	require.Equal(t, plugincheck.StateFailed, stage(t, report, plugincheck.StageGo).State)
@@ -325,8 +414,8 @@ func TestEachScriptThatFailsUnreadHasOneFinding(t *testing.T) {
 		"typecheck": "error ui.type", "test": "error ui.test", "build": "error ui.build",
 	} {
 		t.Run(script, func(t *testing.T) {
-			fake(t, "pnpm", `for i in $(seq 1 50); do echo "line $i"; done; exit 1`)
-			report := check(t, plugincheck.Options{Dir: write(t, uiFiles(files(), `"`+script+`": "x"`))})
+			fake(t, "pnpm", `[ "$2" = `+script+` ] || exit 0; for i in $(seq 1 50); do echo "line $i"; done; exit 1`)
+			report := check(t, plugincheck.Options{Dir: write(t, uiFiles(files(), allScripts))})
 			require.Equal(t, []string{want}, rules(report))
 			require.Contains(t, report.Findings[0].Message, "line 50")
 			require.NotContains(t, report.Findings[0].Message, "line 30\n")
@@ -393,7 +482,7 @@ func TestAnInstallIsFromTheLockfileAndOnlyWhenNeeded(t *testing.T) {
 
 func TestAPageThatNoTestAdmitsIsAWarning(t *testing.T) {
 	fake(t, "pnpm", "exit 0")
-	plugin := uiFiles(files(), "")
+	plugin := uiFiles(files(), allScripts)
 	plugin["ui/src/entry.ts"] = "export default {}\n"
 	require.Equal(t, []string{"warning ui.no-admission"}, rules(check(t, plugincheck.Options{Dir: write(t, plugin)})))
 	plugin["ui/src/entry.test.ts"] = "admit(entry, id)\n"
@@ -401,8 +490,8 @@ func TestAPageThatNoTestAdmitsIsAWarning(t *testing.T) {
 }
 
 func TestAManifestThatChangesWhileItIsCheckedIsSaid(t *testing.T) {
-	fake(t, "pnpm", `echo "# edited" >> ../plugin.yaml`)
-	report := check(t, plugincheck.Options{Dir: write(t, uiFiles(files(), `"test": "x"`))})
+	fake(t, "pnpm", `[ "$2" != test ] || echo "# edited" >> ../plugin.yaml`)
+	report := check(t, plugincheck.Options{Dir: write(t, uiFiles(files(), allScripts))})
 	require.Equal(t, []string{"error archive.changed"}, rules(report))
 }
 

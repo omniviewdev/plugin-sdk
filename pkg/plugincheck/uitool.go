@@ -8,6 +8,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 )
 
 // The scripts of a UI that a check runs.
@@ -88,6 +90,16 @@ func (c *checker) runScripts(ctx context.Context, manifest *packageJSON, data []
 	if !hasBuild && c.meta != nil && c.meta.HasUICapabilities() {
 		c.fail(StageUI, RuleUIBuild, "ui/package.json", lineOf(data, `"scripts"`), "package.json has no build script.")
 	}
+	// A UI that nothing type-checks or tests has not passed either.
+	if _, ok := manifest.Scripts[scriptTypecheck]; !ok && !strings.Contains(build, "tsc") &&
+		!strings.Contains(build, scriptTypecheck) {
+		c.report(StageUI, RuleUIType, contract.SeverityWarning, "ui/package.json", 0,
+			"No typecheck script, and the build names none: the types are not checked.")
+	}
+	if _, ok := manifest.Scripts[scriptTest]; !ok {
+		c.report(StageUI, RuleUITest, contract.SeverityWarning, "ui/package.json", 0,
+			"package.json has no test script.")
+	}
 	for _, script := range []string{scriptTypecheck, scriptBuild, scriptTest} {
 		if script == scriptTest {
 			c.doneBundling()
@@ -166,8 +178,11 @@ func (c *checker) typeErrors(output string) int {
 			message = strings.TrimSpace(more)
 		}
 		number, _ := strconv.Atoi(at[2])
-		c.fail(StageUI, RuleUIType, c.path(ui, at[1]), number, c.relative(at[3]+": "+message))
 		n++
+		if c.full(StageUI) {
+			break
+		}
+		c.fail(StageUI, RuleUIType, c.path(ui, at[1]), number, c.relative(at[3]+": "+message))
 	}
 	return n
 }
@@ -178,6 +193,9 @@ func (c *checker) testErrors(output string) int {
 	n := 0
 	var headed []string
 	for i, line := range lines {
+		if n > 0 && c.full(StageUI) {
+			break
+		}
 		head := vitestFail.FindStringSubmatch(strings.TrimRight(line, "\r"))
 		if head == nil {
 			continue
@@ -188,7 +206,7 @@ func (c *checker) testErrors(output string) int {
 			continue
 		}
 		message, file, number := c.failure(head[1], lines[i+1:])
-		for _, name := range headed {
+		for _, name := range headed[:min(len(headed), maxPerStage)] {
 			said := message
 			if name != "" {
 				said = name + ": " + message
@@ -243,7 +261,9 @@ func (c *checker) buildErrors(output string) int {
 					rule = RuleUIType
 				}
 			}
-			c.fail(StageUI, rule, file, number, c.relative(message))
+			if !c.full(StageUI) {
+				c.fail(StageUI, rule, file, number, c.relative(message))
+			}
 			n++
 			break
 		}
@@ -275,6 +295,7 @@ func (c *checker) checkAdmission() {
 		return nil
 	})
 	if !found || walked != nil {
-		c.report(StageUI, RuleNoAdmission, "warning", "ui/src", 0, "No test asks whether the host admits the page.")
+		c.report(StageUI, RuleNoAdmission, contract.SeverityWarning, "ui/src", 0,
+			"No test asks whether the host admits the page.")
 	}
 }

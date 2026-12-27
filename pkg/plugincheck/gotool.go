@@ -26,6 +26,11 @@ var (
 // workspace file.
 func goEnv() []string { return []string{"GOWORK=off"} }
 
+// runGo runs the go command. What it builds in is the check's own folder, which goes also when go is killed.
+func (c *checker) runGo(ctx context.Context, args ...string) result {
+	return c.run(ctx, c.dir, append(goEnv(), "GOTMPDIR="+c.temp), "go", args...)
+}
+
 // checkGo builds what the app builds and runs vet and the tests of the plugin's packages.
 func (c *checker) checkGo(ctx context.Context) outcome {
 	backend := c.meta != nil && c.meta.HasBackendCapabilities()
@@ -43,10 +48,11 @@ func (c *checker) checkGo(ctx context.Context) outcome {
 		return nothing("there is no Go code")
 	}
 
-	packages, folders, said := c.goPackages(ctx)
-	if packages == nil {
+	packages, folders, said, listed := c.goPackages(ctx)
+	if !listed {
 		return said
 	}
+	// go list leaves out a package that is for another system or in a module of its own: the build says why.
 	if main {
 		binaries, built := c.buildBackend(ctx)
 		if binaries == "" {
@@ -55,15 +61,17 @@ func (c *checker) checkGo(ctx context.Context) outcome {
 		}
 		c.binaries = binaries
 	}
+	if len(packages) == 0 {
+		return ran
+	}
 	return c.vetAndTest(ctx, packages, folders)
 }
 
-// goPackages are the packages of the plugin with their folders. With none, the outcome says why or that there is
-// nothing to vet; a plugin with a main package always has one.
-func (c *checker) goPackages(ctx context.Context) ([]string, map[string]string, outcome) {
-	listed := c.run(ctx, c.dir, goEnv(), "go", "list", "-e", "-f", "{{.ImportPath}}|{{.Dir}}", "./...")
+// goPackages are the packages of the plugin with their folders. When they cannot be listed, the outcome says why.
+func (c *checker) goPackages(ctx context.Context) ([]string, map[string]string, outcome, bool) {
+	listed := c.runGo(ctx, "list", "-e", "-f", "{{.ImportPath}}|{{.Dir}}", "./...")
 	if why := listed.could("go", c.opts.timeout()); why != "" {
-		return nil, nil, couldNot(why)
+		return nil, nil, couldNot(why), false
 	}
 	// A module below node_modules is a package of an npm dependency, not of the plugin.
 	folders := map[string]string{}
@@ -75,9 +83,9 @@ func (c *checker) goPackages(ctx context.Context) ([]string, map[string]string, 
 		}
 	}
 	if !listed.ok() {
-		return nil, nil, c.goFailed(RuleGoBuild, "go list", listed, c.compilerFindings(RuleGoBuild, listed.stderr))
+		return nil, nil, c.goFailed(RuleGoBuild, "go list", listed, c.compilerFindings(RuleGoBuild, listed.stderr)), false
 	}
-	return packages, folders, ran
+	return packages, folders, ran, true
 }
 
 // buildBackend builds what the app builds, and gives the folder that pack reads it from; empty when it did not build.
@@ -87,7 +95,7 @@ func (c *checker) buildBackend(ctx context.Context) (string, outcome) {
 	if runtime.GOOS == "windows" {
 		name += ".exe"
 	}
-	built := c.run(ctx, c.dir, goEnv(), "go", "build", "-o",
+	built := c.runGo(ctx, "build", "-o",
 		filepath.Join(binaries, runtime.GOOS+"_"+runtime.GOARCH, name), "./pkg")
 	if why := built.could("go", c.opts.timeout()); why != "" {
 		return "", couldNot(why)
@@ -99,7 +107,7 @@ func (c *checker) buildBackend(ctx context.Context) (string, outcome) {
 }
 
 func (c *checker) vetAndTest(ctx context.Context, packages []string, folders map[string]string) outcome {
-	vetted := c.run(ctx, c.dir, goEnv(), "go", append([]string{"vet"}, packages...)...)
+	vetted := c.runGo(ctx, append([]string{"vet"}, packages...)...)
 	if why := vetted.could("go", c.opts.timeout()); why != "" {
 		return couldNot(why)
 	}
@@ -112,7 +120,7 @@ func (c *checker) vetAndTest(ctx context.Context, packages []string, folders map
 	case <-c.bundled:
 	case <-ctx.Done():
 	}
-	tested := c.run(ctx, c.dir, goEnv(), "go", append([]string{"test", "-json"}, packages...)...)
+	tested := c.runGo(ctx, append([]string{"test", "-json"}, packages...)...)
 	if why := tested.could("go", c.opts.timeout()); why != "" {
 		return couldNot(why)
 	}
@@ -145,8 +153,11 @@ func (c *checker) compilerFindings(rule, output string) int {
 			continue
 		}
 		number, _ := strconv.Atoi(at[2])
-		c.fail(StageGo, rule, c.path(c.dir, at[1]), number, c.relative(at[3]))
 		n++
+		if c.full(StageGo) {
+			break
+		}
+		c.fail(StageGo, rule, c.path(c.dir, at[1]), number, c.relative(at[3]))
 	}
 	return n
 }
@@ -159,6 +170,17 @@ type testEvent struct {
 	Output      string `json:"Output"`
 	ImportPath  string `json:"ImportPath"`
 	FailedBuild string `json:"FailedBuild"`
+}
+
+// parentsOf are the tests that the subtest of that name is part of.
+func parentsOf(name string) []string {
+	var parents []string
+	for i := range len(name) {
+		if name[i] == '/' {
+			parents = append(parents, name[:i])
+		}
+	}
+	return parents
 }
 
 // testFindings adds a finding for each test that failed, and for each package whose tests failed without one.
@@ -187,14 +209,21 @@ func (c *checker) testFindings(r result, folders map[string]string) int {
 			}
 		}
 	}
-	explained := map[string]bool{}
+	explained, parents := map[string]bool{}, map[test]bool{}
 	for _, f := range failed {
 		explained[f.pkg] = true
+		for _, name := range parentsOf(f.name) {
+			parents[test{f.pkg, name}] = true
+		}
+	}
+	for _, f := range failed {
 		// A test with a failed subtest says nothing of its own.
-		if slices.ContainsFunc(failed, func(other test) bool {
-			return other.pkg == f.pkg && strings.HasPrefix(other.name, f.name+"/")
-		}) {
+		if parents[f] {
 			continue
+		}
+		if c.full(StageGo) {
+			n++
+			break
 		}
 		file, line, message := c.testFailure(folders[f.pkg], output[f])
 		c.fail(StageGo, RuleGoTest, file, line, f.name+": "+message)

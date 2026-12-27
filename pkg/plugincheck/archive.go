@@ -2,7 +2,6 @@ package plugincheck
 
 import (
 	"archive/tar"
-	"bytes"
 	"compress/gzip"
 	"context"
 	"crypto/sha256"
@@ -32,9 +31,9 @@ func (c *checker) checkArchive(ctx context.Context) outcome {
 	}
 	switch {
 	case c.meta.HasUICapabilities() && !c.uiBuilt:
-		return notRun("the UI did not build")
+		return c.unbuilt("the UI did not build")
 	case c.meta.HasBackendCapabilities() && c.binaries == "":
-		return notRun("the Go build did not succeed")
+		return c.unbuilt("the Go build did not succeed")
 	}
 	opts := pack.Options{
 		Dir: c.dir, UI: filepath.Join(c.dir, "ui", "dist"), Out: filepath.Join(c.temp, "out"), GoEnv: goEnv(),
@@ -63,6 +62,14 @@ func (c *checker) checkArchive(ctx context.Context) outcome {
 		}
 	}
 	return ran
+}
+
+// unbuilt is an archive that cannot be made. When no error says why, the check could not do what was asked of it.
+func (c *checker) unbuilt(why string) outcome {
+	if c.anyError() {
+		return notRun(why)
+	}
+	return couldNot(why)
 }
 
 // verify says what pack.Verify finds in the archive, keeps its facts for the comparison with an app and its sizes for
@@ -138,6 +145,14 @@ func readArchive(path string) ([]byte, int64, error) {
 	}
 }
 
+// counter counts what is written to it.
+type counter int64
+
+func (c *counter) Write(p []byte) (int, error) {
+	*c += counter(len(p))
+	return len(p), nil
+}
+
 // uiSize is the size of the built UI: as it is, and compressed file by file.
 func uiSize(dist string) (Size, error) {
 	size := Size{Name: "ui"}
@@ -146,18 +161,20 @@ func uiSize(dist string) (Size, error) {
 		if err != nil || !d.Type().IsRegular() {
 			return err
 		}
-		data, err := fs.ReadFile(files, path)
+		file, err := files.Open(path)
 		if err != nil {
 			return err
 		}
-		var compressed bytes.Buffer
+		defer file.Close()
+		// Streamed: the build may write a file of any size beside what is packed.
+		var compressed counter
 		writer := gzip.NewWriter(&compressed)
-		_, err = writer.Write(data)
+		read, err := io.Copy(writer, file)
 		if err = errors.Join(err, writer.Close()); err != nil {
 			return err
 		}
-		size.Packed += int64(compressed.Len())
-		size.Unpacked += int64(len(data))
+		size.Packed += int64(compressed)
+		size.Unpacked += read
 		return nil
 	})
 	return size, err
@@ -245,5 +262,5 @@ func (c *checker) appIndex() (string, contract.Index, bool, error) {
 	if err != nil {
 		return "", none, false, err
 	}
-	return clean(installed.Version), index, true, nil
+	return oneLine(installed.Version), index, true, nil
 }

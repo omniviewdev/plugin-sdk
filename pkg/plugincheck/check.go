@@ -50,6 +50,7 @@ type checker struct {
 
 	mu       sync.Mutex
 	findings []contract.Finding
+	held     map[string]int
 
 	// What the build stages made: the folder of binaries, whether the UI was built, and the facts of the archive.
 	binaries string
@@ -70,6 +71,22 @@ func (c *checker) add(findings ...contract.Finding) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.findings = append(c.findings, findings...)
+	if c.held == nil {
+		c.held = map[string]int{}
+	}
+	for _, f := range findings {
+		c.held[f.Stage]++
+	}
+}
+
+// maxPerStage bounds what a flood of errors can make a check hold and work on.
+const maxPerStage = 1000
+
+// full is whether the stage holds as many findings as it is to take.
+func (c *checker) full(stage string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.held[stage] >= maxPerStage
 }
 
 func (c *checker) report(stage, rule string, severity contract.Severity, file string, line int, message string) {
@@ -91,6 +108,12 @@ func (c *checker) errorsOf(stage string) int {
 		}
 	}
 	return n
+}
+
+func (c *checker) anyError() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return slices.ContainsFunc(c.findings, func(f contract.Finding) bool { return f.Severity == contract.SeverityError })
 }
 
 // outcome is what a stage says of itself: it ran, or why it did not. blocked is for a stage that was asked for and
@@ -116,7 +139,7 @@ func (c *checker) timed(name string, run func() outcome) Stage {
 	case c.errorsOf(name) > 0:
 		stage.State, stage.Reason, stage.blocked = StateFailed, said.skipped, said.blocked
 	case said.skipped != "":
-		stage.State, stage.Reason, stage.blocked, stage.absent = StateNotRun, clean(said.skipped), said.blocked, said.absent
+		stage.State, stage.Reason, stage.blocked, stage.absent = StateNotRun, oneLine(said.skipped), said.blocked, said.absent
 	}
 	return stage
 }
@@ -168,7 +191,7 @@ func Run(ctx context.Context, opts Options) (Report, error) {
 		report.Sizes = []Size{}
 	}
 	if c.meta != nil {
-		report.Subject = contract.Plugin{ID: clean(c.meta.ID), Version: clean(c.meta.Version)}
+		report.Subject = contract.Plugin{ID: oneLine(c.meta.ID), Version: oneLine(c.meta.Version)}
 		report.Asks = asks(*c.meta)
 	}
 	report.Verdict = verdict(report, opts.Quick)
@@ -192,7 +215,7 @@ func verdict(report Report, quick bool) contract.VerifyVerdict {
 func asks(meta config.PluginMeta) Asks {
 	out := Asks{Capabilities: []string{}, Connections: []Connection{}}
 	for _, capability := range meta.Capabilities {
-		out.Capabilities = append(out.Capabilities, clean(capability))
+		out.Capabilities = append(out.Capabilities, oneLine(capability))
 	}
 	if meta.Requires == nil {
 		return out
@@ -200,10 +223,10 @@ func asks(meta config.PluginMeta) Asks {
 	for _, r := range meta.Requires.Connections {
 		operations := []string{}
 		for _, operation := range r.Operations {
-			operations = append(operations, clean(operation))
+			operations = append(operations, oneLine(operation))
 		}
 		out.Connections = append(out.Connections, Connection{
-			Plugin: clean(r.Plugin), Operations: operations, ResourceTypes: len(r.ResourceTypes), Optional: r.Optional,
+			Plugin: oneLine(r.Plugin), Operations: operations, ResourceTypes: len(r.ResourceTypes), Optional: r.Optional,
 		})
 	}
 	return out
