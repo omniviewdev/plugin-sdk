@@ -115,8 +115,8 @@ type TypePresentation struct {
 	//
 	// It travels only to a host that announced FeatureStatusConditions.
 	StatusConditions []StatusCondition `budget:"free-when-absent" json:"statusConditions,omitempty"`
-	// LeavingField is where the time is at which the object was asked to go, as a time of RFC 3339. While a record has
-	// a value there, a host says Deleting for its status, over every condition and StatusField, with since when. The word
+	// LeavingField is where the time is at which the object was asked to go. Only a time of RFC 3339 counts there: any
+	// other value, and none, says nothing. While a record has such a time, a host says Deleting for its status, over every condition and StatusField, with since when. The word
 	// and its role are the host's: neutral at first, a warning once it has taken longer than the host allows. Declare
 	// it for a type whose objects stay until something lets them go.
 	//
@@ -486,7 +486,7 @@ func (p *TypePresentation) Clone() *TypePresentation {
 		return nil
 	}
 	out := *p
-	total := len(p.CreatedField) + len(p.StatusField)
+	total := len(p.CreatedField) + len(p.StatusField) + len(p.LeavingField)
 	for i := range p.Columns {
 		total += len(p.Columns[i].Path)
 	}
@@ -507,6 +507,7 @@ func (p *TypePresentation) Clone() *TypePresentation {
 	}
 	out.CreatedField = take(p.CreatedField)
 	out.StatusField = take(p.StatusField)
+	out.LeavingField = take(p.LeavingField)
 	if p.Columns != nil {
 		out.Columns = make([]ColumnHint, len(p.Columns))
 		for i := range p.Columns {

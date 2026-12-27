@@ -1,14 +1,14 @@
 {
   "id": "sdk/resource@5",
   "native": "ResourceWire",
-  "revision": 23,
+  "revision": 24,
   "kind": [
     "proto",
     "wire-json",
     "traits"
   ],
   "direction": "both",
-  "digest": "sha256:8b57d62f243d5ace33d8b9f5d1270821c136717bdacce4b52f8d33b33455ac6c",
+  "digest": "sha256:c29d8767f23181ed5f11f1559303c026252802c0aa6025f5a52b90baf02289c4",
   "items": [
     {
       "key": "enum:omniview.sdk.common.v1.ConnectionAutoConnectRetry",
@@ -1523,6 +1523,10 @@
       "since": 1
     },
     {
+      "key": "field:omniview.resource.v2.TypePresentation.leaving_field=10:singular:omniview.resource.v2.FieldPath:json=leavingField",
+      "since": 24
+    },
+    {
       "key": "field:omniview.resource.v2.TypePresentation.list=8:singular:string:json=list",
       "since": 1
     },
@@ -2209,6 +2213,10 @@
     {
       "key": "negotiated:trait:historyDeclarations",
       "since": 2
+    },
+    {
+      "key": "negotiated:trait:leavingField",
+      "since": 24
     },
     {
       "key": "negotiated:trait:linkKeys",
@@ -3565,6 +3573,10 @@
     {
       "key": "trait:historyDeclarations",
       "since": 0
+    },
+    {
+      "key": "trait:leavingField",
+      "since": 24
     },
     {
       "key": "trait:linkKeys",

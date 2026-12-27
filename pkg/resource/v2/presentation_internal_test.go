@@ -437,3 +437,25 @@ func TestPresentationRoleAndCellSetsAreClosed(t *testing.T) {
 		}
 	}
 }
+
+func TestAPresentationWithALeavingFieldIsReadBackAndOwnedByItsClone(t *testing.T) {
+	original := fullPresentation()
+	original.LeavingField = FieldPath{"metadata", "deletionTimestamp"}
+	encoded, err := json.Marshal(presentationCatalog(original))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded Catalog
+	if err = json.Unmarshal(encoded, &decoded); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(decoded.Types[0].Presentation.LeavingField, original.LeavingField) {
+		t.Errorf("read back %v", decoded.Types[0].Presentation.LeavingField)
+	}
+
+	clone := original.Clone()
+	original.LeavingField[0] = "changed"
+	if clone.LeavingField[0] != "metadata" {
+		t.Errorf("the clone shares the path: %v", clone.LeavingField)
+	}
+}

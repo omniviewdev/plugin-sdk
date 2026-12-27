@@ -1741,8 +1741,8 @@ type TypePresentation struct {
 	// The conditions that give the status word, in the order they are looked for.
 	// At most 4. Sent only to a host that announced "statusConditions".
 	StatusConditions []*StatusCondition `protobuf:"bytes,9,rep,name=status_conditions,json=statusConditions,proto3" json:"status_conditions,omitempty"`
-	// Where the time is at which an object was asked to go. While a record has a value there, a host says that the object
-	// is being deleted, over its status.
+	// Where the time is at which an object was asked to go. While a record has an RFC 3339 time there, a host says that
+	// the object is being deleted, over its status.
 	LeavingField  *FieldPath `protobuf:"bytes,10,opt,name=leaving_field,json=leavingField,proto3" json:"leaving_field,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

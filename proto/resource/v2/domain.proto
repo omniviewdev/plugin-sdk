@@ -243,8 +243,8 @@ message TypePresentation {
   // At most 4. Sent only to a host that announced "statusConditions".
   repeated StatusCondition status_conditions = 9;
 
-  // Where the time is at which an object was asked to go. While a record has a value there, a host says that the object
-  // is being deleted, over its status.
+  // Where the time is at which an object was asked to go. While a record has an RFC 3339 time there, a host says that
+  // the object is being deleted, over its status.
   FieldPath leaving_field = 10;
 }
 

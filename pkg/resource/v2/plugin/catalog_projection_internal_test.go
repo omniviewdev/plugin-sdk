@@ -14,12 +14,12 @@ import (
 )
 
 // gatedTraits are the announcements that gate a part of the catalog: point reads, search metadata, type presentation,
-// status conditions, agent values, mutation dry runs, deleted contents and type plurals. A feature is added here when
+// status conditions, agent values, mutation dry runs, deleted contents, type plurals and leaving fields. A feature is added here when
 // its declarations are gated the same way.
 func gatedTraits() []string {
 	return []string{
 		"pointReads", "searchMetadata", "typePresentation", "statusConditions", "agentValues", "mutationDryRun",
-		"deletesContents", "typePlural",
+		"deletesContents", "typePlural", "leavingField",
 	}
 }
 
