@@ -160,6 +160,23 @@ type Connection struct {
 	// +optional
 	Target string `budget:"free-when-absent" json:"target,omitempty"`
 
+	// UnpromptedSignIn says two things about the configuration of the connection, which a plugin knows together or not
+	// at all: which connections use one sign-in, as an opaque key of at most [MaxUnpromptedSignInBytes] bytes of
+	// visible ASCII, and that a start of this connection with it asks nobody: no browser, no program or dialog that
+	// prompts, no code to type. A host may then start a connection that was refused for that sign-in once another one
+	// with the same key is proven good. Empty says neither.
+	//
+	// State it only where both are certain from the configuration, read without a call to the target and without
+	// running the login. Where a login program could prompt under any condition, leave it empty. Equal keys mean one
+	// sign-in: derive it (a digest) from what the sign-in is, never from the name of a connection, and put in it no
+	// secret, account or profile name, since a host treats it as it treats Target: not logged, recorded or shown.
+	//
+	// It is the plugin's: a host never writes it, and it travels only to a host that announced
+	// resourcev2.FeatureConnectionUnpromptedSignIn. An override that keeps the client configuration of a native
+	// connection keeps it; one that changes the configuration has none.
+	// +optional
+	UnpromptedSignIn string `budget:"free-when-absent" json:"unpromptedSignIn,omitempty"`
+
 	// ID is the unique identifier for the connection that makes sense to the plugin implementation.
 	// +required
 	ID string `json:"id"`
@@ -230,6 +247,9 @@ func (c *Connection) GetDataKey(key string) (any, bool) {
 func (c *Connection) SetDataKey(key string, value any) {
 	c.Data[key] = value
 }
+
+// MaxUnpromptedSignInBytes bounds Connection.UnpromptedSignIn.
+const MaxUnpromptedSignInBytes = 128
 
 // MaxConnectionTargetBytes bounds Connection.Target.
 const MaxConnectionTargetBytes = 128
