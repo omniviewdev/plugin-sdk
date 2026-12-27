@@ -26,8 +26,15 @@ var (
 // workspace file.
 func goEnv() []string { return []string{"GOWORK=off"} }
 
+// shownWords bounds, with shownLines, what is taken of a failure that is told below its line.
+const shownWords = 10
+
 // runGo runs the go command. What it builds in is the check's own folder, which goes also when go is killed.
 func (c *checker) runGo(ctx context.Context, args ...string) result {
+	// A vendor folder is built from as go does by itself; otherwise go.mod is not to be written, whatever GOFLAGS says.
+	if !c.exists("vendor/modules.txt") {
+		args = append([]string{args[0], "-mod=readonly"}, args[1:]...)
+	}
 	return c.run(ctx, c.dir, append(goEnv(), "GOTMPDIR="+c.goTemp), "go", args...)
 }
 
@@ -174,6 +181,14 @@ type testEvent struct {
 	Output      string `json:"Output"`
 	ImportPath  string `json:"ImportPath"`
 	FailedBuild string `json:"FailedBuild"`
+	// OutputType is "error" or "error-continue" for what a test reported as an error, since Go 1.27.
+	OutputType string `json:"OutputType"`
+}
+
+// testLineOf is a line of the output of one test.
+type testLineOf struct {
+	text    string
+	failure bool
 }
 
 // parentsOf are the tests that the subtest of that name is part of.
@@ -190,7 +205,7 @@ func parentsOf(name string) []string {
 // testFindings adds a finding for each test that failed, and for each package whose tests failed without one.
 func (c *checker) testFindings(r result, folders map[string]string) int {
 	type test struct{ pkg, name string }
-	output := map[test][]string{}
+	output := map[test][]testLineOf{}
 	var failed []test
 	var packages []test
 	n := 0
@@ -202,7 +217,9 @@ func (c *checker) testFindings(r result, folders map[string]string) int {
 		key := test{event.Package, event.Test}
 		switch event.Action {
 		case "output":
-			output[key] = append(output[key], strings.TrimRight(event.Output, "\r\n"))
+			output[key] = append(output[key], testLineOf{
+				text: strings.TrimRight(event.Output, "\r\n"), failure: strings.HasPrefix(event.OutputType, "error"),
+			})
 		case "build-output":
 			n += c.compilerFindings(RuleGoTest, event.Output)
 		case "fail":
@@ -235,9 +252,7 @@ func (c *checker) testFindings(r result, folders map[string]string) int {
 	}
 	for _, p := range packages {
 		if !explained[p.pkg] {
-			lines := output[p]
-			c.fail(StageGo, RuleGoTest, folders[p.pkg], 0, "The tests of "+p.pkg+" failed; they end:\n"+
-				c.relative(strings.Join(lines[max(0, len(lines)-shownLines):], "\n")))
+			c.packageFailed(p.pkg, folders[p.pkg], output[p])
 			n++
 		}
 	}
@@ -245,24 +260,95 @@ func (c *checker) testFindings(r result, folders map[string]string) int {
 	return n + c.compilerFindings(RuleGoTest, r.stderr)
 }
 
-// testFailure is where and why a test failed, from its output: the first line it reported, or its panic.
-func (c *checker) testFailure(folder string, output []string) (string, int, string) {
+// packageFailed adds what a package's tests wrote last, when they failed and no test did.
+func (c *checker) packageFailed(pkg, folder string, output []testLineOf) {
+	var lines []string
+	for _, line := range output[max(0, len(output)-shownLines):] {
+		lines = append(lines, line.text)
+	}
+	c.fail(StageGo, RuleGoTest, folder, 0, "The tests of "+pkg+" failed; they end:\n"+
+		c.relative(strings.Join(lines, "\n")))
+}
+
+// testFailure is where and why a test failed. Go 1.27 marks the lines that are errors: the first of them says why.
+// With no mark, a line of a log cannot be told from one of an error, so all that the test reported is shown, at its
+// last line.
+func (c *checker) testFailure(folder string, output []testLineOf) (string, int, string) {
 	base := filepath.Join(c.dir, filepath.FromSlash(folder))
-	for _, line := range output {
-		if at := testLine.FindStringSubmatch(line); at != nil {
-			number, _ := strconv.Atoi(at[2])
-			return c.path(base, at[1]), number, c.relative(at[3])
+	var reported []int
+	first := -1
+	for i, line := range output {
+		if testLine.MatchString(line.text) {
+			reported = append(reported, i)
+			if first < 0 && line.failure {
+				first = i
+			}
 		}
 	}
+	panicked := slices.IndexFunc(output, func(l testLineOf) bool { return strings.HasPrefix(l.text, "panic:") })
+	place := func(i int) (string, int) {
+		at := testLine.FindStringSubmatch(output[i].text)
+		number, _ := strconv.Atoi(at[2])
+		return c.path(base, at[1]), number
+	}
+	switch {
+	case first >= 0:
+		file, number := place(first)
+		return file, number, c.relative(said(output, first))
+	case panicked < 0 && len(reported) == 1:
+		file, number := place(reported[0])
+		return file, number, c.relative(said(output, reported[0]))
+	case panicked < 0 && len(reported) > 1:
+		lines := make([]string, 0, len(reported))
+		for _, i := range reported[max(0, len(reported)-shownLines):] {
+			at := testLine.FindStringSubmatch(output[i].text)
+			lines = append(lines, at[1]+":"+at[2]+": "+said(output, i))
+		}
+		file, number := place(reported[len(reported)-1])
+		return file, number, c.relative(strings.Join(lines, "\n"))
+	}
 	message := "the test failed"
-	if i := slices.IndexFunc(output, func(l string) bool { return strings.HasPrefix(l, "panic:") }); i >= 0 {
-		message = output[i]
+	if panicked >= 0 {
+		message = output[panicked].text
 	}
 	for _, line := range output {
-		if at := stackLine.FindStringSubmatch(line); at != nil {
+		if at := stackLine.FindStringSubmatch(line.text); at != nil {
 			number, _ := strconv.Atoi(at[2])
 			return c.path(base, at[1]), number, message
 		}
 	}
 	return folder, 0, message
+}
+
+// said is what the line at i of a test's output reports. With nothing on the line itself, as testify writes its
+// failures, it is what stands below, without the trace.
+func said(output []testLineOf, i int) string {
+	at := testLine.FindStringSubmatch(output[i].text)
+	if text := strings.TrimSpace(at[3]); text != "" {
+		return text
+	}
+	indent := len(output[i].text) - len(strings.TrimLeft(output[i].text, " "))
+	var words []string
+	traced := false
+	for _, line := range output[i+1:] {
+		below := strings.TrimLeft(line.text, " ")
+		// A line that is not indented further is the next thing that the test or Go says.
+		if len(line.text)-len(below) <= indent || len(words) >= shownLines*shownWords {
+			break
+		}
+		label := strings.TrimSpace(below)
+		switch {
+		case strings.HasPrefix(label, "Error Trace:"):
+			traced = true
+			continue
+		case strings.HasPrefix(label, "Test:"):
+			continue
+		case strings.HasPrefix(label, "Error:"):
+			traced = false
+		}
+		if !traced {
+			words = append(words, strings.Fields(label)...)
+		}
+	}
+	return strings.Join(words, " ")
 }

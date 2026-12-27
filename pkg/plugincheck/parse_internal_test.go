@@ -5,6 +5,7 @@ package plugincheck
 import (
 	"fmt"
 	"os"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -85,6 +86,30 @@ func TestGoTestsAreReadFromTheirEvents(t *testing.T) {
 	}, parsed(t, tests, "go-test.json"))
 	require.Equal(t, []string{"go.test internal/x/x_test.go:5 undefined: nothing"},
 		parsed(t, tests, "go-test-build.json"))
+}
+
+// A t.Log before the failure is not its reason, and a failure that says nothing on its first line says it below.
+func TestTheReasonOfAFailedTestIsWhatItReportedAsAnError(t *testing.T) {
+	folders := map[string]string{"example.com/fx/internal/x": "internal/x"}
+	tests := func(c *checker, output string) int { return c.testFindings(result{stdout: output}, folders) }
+	require.Equal(t, []string{
+		"go.test internal/x/base_test.go:16 TestLog: REAL REASON",
+		"go.test internal/x/base_test.go:20 TestSum: Error: Not equal: expected: 2 actual : 3 Messages: sums",
+	}, parsed(t, tests, "go-test-reasons.json"))
+}
+
+// Go before 1.27 does not mark which lines are errors: then all that the test said is shown, and nothing is picked as
+// the reason.
+func TestWithNoMarkOfErrorsNothingIsPickedAsTheReason(t *testing.T) {
+	marks := regexp.MustCompile(`,"OutputType":"[a-z-]+"`)
+	c := &checker{dir: "/plugin"}
+	old := marks.ReplaceAllString(fixture(t, "go-test-reasons.json"), "")
+	require.Equal(t, 2, c.testFindings(result{stdout: old}, map[string]string{"example.com/fx/internal/x": "internal/x"}))
+	got := places(c.findings)
+	require.Equal(t, "go.test internal/x/base_test.go:16 TestLog: base_test.go:15: harmless note\n"+
+		"base_test.go:16: REAL REASON", got[0])
+	require.Contains(t, got[1], "go.test internal/x/base_test.go:20 TestSum: ")
+	require.Contains(t, got[1], "expected: 2")
 }
 
 func TestAMessageCannotDriveATerminalOrARunner(t *testing.T) {

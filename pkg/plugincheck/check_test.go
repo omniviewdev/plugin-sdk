@@ -168,6 +168,99 @@ func TestANewerForkIsNoError(t *testing.T) {
 	require.Empty(t, rules(check(t, plugincheck.Options{Dir: write(t, plugin), Quick: true})))
 }
 
+// A peer range says which versions a package works with, not which one is used.
+func TestAPeerRangeIsNoSecondVersion(t *testing.T) {
+	plugin := uiFiles(files(), "")
+	plugin["ui/package.json"] = strings.Replace(plugin["ui/package.json"], `"dependencies"`,
+		`"peerDependencies": {"@omniviewdev/kit": ">=0.0.0-0"}, "dependencies"`, 1)
+	require.Empty(t, rules(check(t, plugincheck.Options{Dir: write(t, plugin), Quick: true})))
+}
+
+// The lockfile and the install of a workspace are at its root, however far up that is.
+func TestAPluginInAWorkspaceUsesItsLockfile(t *testing.T) {
+	said := filepath.Join(t.TempDir(), "said")
+	fake(t, "pnpm", `echo "$@" >> `+said)
+	mono := map[string]string{
+		"pnpm-workspace.yaml": "packages: [\"plugins/*/ui\"]\n", "pnpm-lock.yaml": "lockfileVersion: '9.0'\n",
+		"node_modules/.modules.yaml": "{}\n",
+	}
+	plugin := uiFiles(files(), allScripts)
+	delete(plugin, "ui/pnpm-lock.yaml")
+	delete(plugin, "ui/node_modules/.modules.yaml")
+	plugin["ui/node_modules/.keep"] = "x"
+	for name, body := range plugin {
+		mono["plugins/p/"+name] = body
+	}
+	dir := filepath.Join(write(t, mono), "plugins", "p")
+	report := check(t, plugincheck.Options{Dir: dir})
+	require.Empty(t, rules(report), report.Findings)
+	data, err := os.ReadFile(said)
+	require.NoError(t, err)
+	require.Equal(t, "run typecheck\nrun build\nrun test\n", string(data))
+}
+
+func TestAnUnreachedRegistryIsNotTheLockfilesFault(t *testing.T) {
+	for _, message := range []string{
+		"Failed to fetch metadata for pnpm", "error sending request: Connection refused (os error 61)",
+		"dns error: no record",
+	} {
+		t.Run(message, func(t *testing.T) {
+			fake(t, "pnpm", `echo "`+message+`" >&2; exit 1`)
+			plugin := uiFiles(files(), allScripts)
+			delete(plugin, "ui/node_modules/.modules.yaml")
+			report := check(t, plugincheck.Options{Dir: write(t, plugin)})
+			require.Empty(t, rules(report), report.Findings)
+			require.True(t, report.Incomplete())
+		})
+	}
+}
+
+// Go takes the replace line that names the version over the one for every version.
+func TestTheReplaceLineThatNamesTheVersionCounts(t *testing.T) {
+	plugin := files()
+	plugin["go.mod"] = "module example.com/notes\n\ngo 1.26\n\nrequire (\n\tgithub.com/omniviewdev/plugin-sdk v0.99.0\n" +
+		"\tgoogle.golang.org/grpc v1.70.0\n)\n\nreplace github.com/omniviewdev/plugin-sdk => ./sdk\n" +
+		"replace google.golang.org/grpc => github.com/omniviewdev/grpc-go v1.0.0\n" +
+		"replace google.golang.org/grpc v1.70.0 => github.com/omniviewdev/grpc-go v0.9.0\n"
+	plugin["sdk/go.mod"] = "module github.com/omniviewdev/plugin-sdk\n\ngo 1.26\n\n" +
+		"replace google.golang.org/grpc => github.com/omniviewdev/grpc-go v1.0.0\n"
+	report := check(t, plugincheck.Options{Dir: write(t, plugin), Quick: true})
+	require.Equal(t, []string{"error go.replace"}, rules(report))
+	require.Equal(t, 12, report.Findings[0].Line)
+}
+
+// GOFLAGS=-mod=mod lets the go command write go.mod; a check writes nothing of the author's.
+func TestAGoModIsNotRewritten(t *testing.T) {
+	plugin := goFiles(files(), goMain)
+	// A requirement that the code does not use is marked indirect by a go command that may write.
+	plugin["go.mod"] += "\nrequire example.com/unused v1.0.0\n\nreplace example.com/unused => ./unused\n"
+	plugin["unused/go.mod"] = "module example.com/unused\n\ngo 1.26\n"
+	plugin["pkg/main.go"] = "package main\n\nimport _ \"example.com/missing/x\"\n\nfunc main() {}\n"
+	plugin["go.mod"] += "\nreplace example.com/missing => ./missing\n"
+	plugin["missing/go.mod"] = "module example.com/missing\n\ngo 1.26\n"
+	plugin["missing/x/x.go"] = "package x\n"
+	dir := write(t, plugin)
+	t.Setenv("GOFLAGS", "-mod=mod")
+	check(t, plugincheck.Options{Dir: dir})
+	after, err := os.ReadFile(filepath.Join(dir, "go.mod"))
+	require.NoError(t, err)
+	require.Equal(t, plugin["go.mod"], string(after))
+}
+
+// A build that writes nothing leaves what an earlier one wrote, which says nothing of the source.
+func TestAnOldBuildIsNotPackedAsTheNewOne(t *testing.T) {
+	fake(t, "pnpm", "exit 0")
+	plugin := uiFiles(files(), allScripts)
+	plugin["plugin.yaml"] = strings.Replace(manifest, "[agent]", "[agent, ui]", 1)
+	plugin["ui/dist/ui-facts.json"] = "{}"
+	dir := write(t, plugin)
+	old := time.Now().Add(-time.Hour)
+	require.NoError(t, os.Chtimes(filepath.Join(dir, "ui", "dist", "ui-facts.json"), old, old))
+	report := check(t, plugincheck.Options{Dir: dir})
+	require.Contains(t, rules(report), "error ui.build", report.Findings)
+	require.Equal(t, plugincheck.StateNotRun, stage(t, report, plugincheck.StageArchive).State)
+}
+
 // Each rule that needs no program: its change makes that finding and no other.
 func TestEachRuleOfTheFilesFiresAlone(t *testing.T) {
 	set := func(name, body string) func(map[string]string) {

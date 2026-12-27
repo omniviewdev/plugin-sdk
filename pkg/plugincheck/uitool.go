@@ -6,8 +6,10 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 )
@@ -29,7 +31,8 @@ var (
 	// placed is an error of the build that names a place.
 	placed = regexp.MustCompile(`((?:[A-Za-z]:)?[\\/][^:]+?\.(?:ts|tsx|js|jsx|mjs|css|json)):(\d+):\d+:?\s*(.*)$`)
 	// unreached is what pnpm says when it cannot reach the registry.
-	unreached = regexp.MustCompile(`META_FETCH_FAIL|ERR_PNPM_FETCH|ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ETIMEDOUT`)
+	unreached = regexp.MustCompile(`META_FETCH_FAIL|ERR_PNPM_FETCH|ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ETIMEDOUT|` +
+		`Failed to fetch metadata|[Cc]onnection refused|dns error`)
 	// admits is a test that asks the host's admission.
 	admits = regexp.MustCompile(`\badmit\(`)
 )
@@ -65,7 +68,7 @@ func (c *checker) install(ctx context.Context) (bool, outcome) {
 	if !c.stale() {
 		return true, ran
 	}
-	if !c.exists("ui/pnpm-lock.yaml") && !c.exists("pnpm-lock.yaml") {
+	if !c.locked() {
 		// An install would write one: a check writes nothing of the author's.
 		return false, notRun("there is no lockfile: run pnpm install in ui/")
 	}
@@ -109,12 +112,21 @@ func (c *checker) runScripts(ctx context.Context, manifest *packageJSON, data []
 			script == scriptTypecheck && strings.Contains(build, scriptTypecheck) {
 			continue
 		}
+		start := time.Now()
 		said := c.run(ctx, filepath.Join(c.dir, "ui"), uiEnv(), "pnpm", "run", script)
 		if why := said.could("pnpm run "+script, c.opts.timeout()); why != "" {
 			return couldNot(why)
 		}
-		if said.ok() {
-			c.uiBuilt = c.uiBuilt || script == scriptBuild
+		switch {
+		case !said.ok():
+		case script != scriptBuild:
+			continue
+		case c.meta != nil && c.meta.HasUICapabilities() && !c.builtSince(start):
+			c.fail(StageUI, RuleUIBuild, "ui/dist/ui-facts.json", 0,
+				"The build ended well and wrote no new dist/ui-facts.json: what is there is of an earlier build.")
+			continue
+		default:
+			c.uiBuilt = true
 			continue
 		}
 		c.scriptFailed(script, said)
@@ -122,11 +134,39 @@ func (c *checker) runScripts(ctx context.Context, manifest *packageJSON, data []
 	return ran
 }
 
+// workspace is the folder that pnpm installs from in ui/, as a path from the plugin's folder: the nearest one upwards
+// that has a pnpm-workspace.yaml, however far up, else ui/ itself.
+func (c *checker) workspace() string {
+	for dir := filepath.Join(c.dir, "ui"); ; dir = filepath.Dir(dir) {
+		if info, err := os.Stat(filepath.Join(dir, "pnpm-workspace.yaml")); err == nil && info.Mode().IsRegular() {
+			return dir
+		}
+		if filepath.Dir(dir) == dir {
+			return filepath.Join(c.dir, "ui")
+		}
+	}
+}
+
+// lockfiles are where the lockfile of the UI can be: at the workspace's root, or beside the manifest.
+func (c *checker) lockfiles() []string {
+	return []string{
+		filepath.Join(c.workspace(), "pnpm-lock.yaml"), filepath.Join(c.dir, "ui", "pnpm-lock.yaml"),
+		filepath.Join(c.dir, "pnpm-lock.yaml"),
+	}
+}
+
+func (c *checker) locked() bool {
+	return slices.ContainsFunc(c.lockfiles(), func(path string) bool {
+		_, err := os.Stat(path)
+		return err == nil
+	})
+}
+
 // stale is whether the installed packages are missing, or older than the lockfile or package.json.
 func (c *checker) stale() bool {
 	var installed os.FileInfo
-	for _, marker := range []string{"ui/node_modules/.modules.yaml", "node_modules/.modules.yaml"} {
-		if info, err := os.Stat(filepath.Join(c.dir, filepath.FromSlash(marker))); err == nil {
+	for _, dir := range []string{filepath.Join(c.dir, "ui"), c.workspace(), c.dir} {
+		if info, err := os.Stat(filepath.Join(dir, "node_modules", ".modules.yaml")); err == nil {
 			installed = info
 			break
 		}
@@ -134,13 +174,20 @@ func (c *checker) stale() bool {
 	if installed == nil || !c.exists("ui/node_modules") {
 		return true
 	}
-	for _, file := range []string{"ui/pnpm-lock.yaml", "pnpm-lock.yaml", "ui/package.json"} {
-		info, err := os.Stat(filepath.Join(c.dir, filepath.FromSlash(file)))
-		if err == nil && info.ModTime().After(installed.ModTime()) {
+	for _, path := range append(c.lockfiles(), filepath.Join(c.dir, "ui", "package.json")) {
+		if info, err := os.Stat(path); err == nil && info.ModTime().After(installed.ModTime()) {
 			return true
 		}
 	}
 	return false
+}
+
+// builtSince is whether the build that began at start wrote the facts of the UI. One that writes nothing leaves those
+// of an earlier build, which say nothing of the source as it is.
+func (c *checker) builtSince(start time.Time) bool {
+	info, err := os.Stat(filepath.Join(c.dir, "ui", "dist", "ui-facts.json"))
+	// With no facts at all the archive stage says so. A file system's clock may lag by a moment.
+	return err != nil || !info.ModTime().Before(start.Add(-time.Second))
 }
 
 // scriptFailed reads the errors of the compiler, of the tests and of the build from what a script wrote. A script that

@@ -24,11 +24,10 @@ var omniviewPackages = []string{"@omniviewdev/kit", "@omniviewdev/runtime", "@om
 
 // packageJSON is what a check reads of ui/package.json.
 type packageJSON struct {
-	Version          string            `json:"version"`
-	Scripts          map[string]string `json:"scripts"`
-	Dependencies     map[string]string `json:"dependencies"`
-	DevDependencies  map[string]string `json:"devDependencies"`
-	PeerDependencies map[string]string `json:"peerDependencies"`
+	Version         string            `json:"version"`
+	Scripts         map[string]string `json:"scripts"`
+	Dependencies    map[string]string `json:"dependencies"`
+	DevDependencies map[string]string `json:"devDependencies"`
 }
 
 // uiPackage reads ui/package.json; absent is nil with no finding.
@@ -66,7 +65,8 @@ func (c *checker) checkVersions() outcome {
 	}
 	var versions []string
 	differing := ""
-	groups := []map[string]string{manifest.Dependencies, manifest.DevDependencies, manifest.PeerDependencies}
+	// A peer range says what a package works with; what is used is in the other two.
+	groups := []map[string]string{manifest.Dependencies, manifest.DevDependencies}
 	for _, name := range omniviewPackages {
 		for _, group := range groups {
 			version, ok := group[name]
@@ -84,8 +84,7 @@ func (c *checker) checkVersions() outcome {
 		c.fail(StageVersions, RuleUIVersions, "ui/package.json", lineOf(data, `"`+differing+`"`),
 			"The @omniviewdev packages are not one version: "+strings.Join(slices.Compact(versions), ", ")+".")
 	}
-	// The lockfile of a workspace is at its root, which may be the plugin's folder.
-	if !c.exists("ui/pnpm-lock.yaml") && !c.exists("pnpm-lock.yaml") {
+	if !c.locked() {
 		c.fail(StageVersions, RuleUILock, "ui/pnpm-lock.yaml", 0,
 			"There is no lockfile, so an install is not the same twice.")
 	}
@@ -131,9 +130,7 @@ func (c *checker) checkReplaces() {
 			continue
 		}
 		line := "replace " + want.Old.Path + " => " + want.New.Path + " " + want.New.Version
-		at := slices.IndexFunc(own.Replace, func(r *modfile.Replace) bool {
-			return r.Old.Path == want.Old.Path && (r.Old.Version == "" || r.Old.Version == own.Require[required].Mod.Version)
-		})
+		at := replaceOf(own, want.Old.Path, own.Require[required].Mod.Version)
 		switch {
 		case at < 0:
 			c.fail(StageVersions, RuleGoReplace, "go.mod", own.Require[required].Syntax.Start.Line,
@@ -143,6 +140,22 @@ func (c *checker) checkReplaces() {
 				"Not the fork that plugin-sdk "+version+" needs: "+line)
 		}
 	}
+}
+
+// replaceOf is the index of the replace line that go applies to the module at that version, or -1: the one that names
+// the version counts over the one for every version.
+func replaceOf(own *modfile.File, path, version string) int {
+	found := -1
+	for i, r := range own.Replace {
+		switch {
+		case r.Old.Path != path:
+		case r.Old.Version == version:
+			return i
+		case r.Old.Version == "":
+			found = i
+		}
+	}
+	return found
 }
 
 // otherFork is whether a replace line gives something other than the fork that the SDK needs, or an older one. A
@@ -158,10 +171,8 @@ func otherFork(own, want module.Version) bool {
 // cache. Nothing is downloaded and no program runs.
 func (c *checker) sdkGoMod(own *modfile.File, version string) (*modfile.File, bool) {
 	path := sdkModule
-	for _, r := range own.Replace {
-		if r.Old.Path != sdkModule || r.Old.Version != "" && r.Old.Version != version {
-			continue
-		}
+	if at := replaceOf(own, sdkModule, version); at >= 0 {
+		r := own.Replace[at]
 		if r.New.Version == "" {
 			folder := filepath.FromSlash(r.New.Path)
 			if !filepath.IsAbs(folder) {
