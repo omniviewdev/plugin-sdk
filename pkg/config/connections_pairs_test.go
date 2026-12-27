@@ -114,6 +114,21 @@ func TestJSONReadIntoAUsedManifestKeepsNothingOfItsConnections(t *testing.T) {
 	assert.Nil(t, used.Requires)
 }
 
+func TestARequirementAsksAtMostAThousandPairs(t *testing.T) {
+	grants := func(types int) config.PluginMeta {
+		names := make([]string, types)
+		for i := range names {
+			names[i] = "a/t" + strconv.Itoa(i)
+		}
+		return config.PluginMeta{ID: "consumer", Requires: &config.RequiresSpec{Connections: []config.ConnectionRequirement{{
+			Plugin: "owner", Grants: []config.RequirementGrant{{Operations: []string{"get"}, ResourceTypes: names}},
+		}}}}
+	}
+
+	require.NoError(t, grants(1000).Validate())
+	require.Error(t, grants(1001).Validate())
+}
+
 // optional is the requirement as one that the plugin runs without.
 func optional(connections string) string { return connections + "      optional: true\n" }
 

@@ -100,6 +100,9 @@ const (
 	everyType = "*"
 
 	operationUpdate = "update"
+
+	// maxRequirementPairs bounds what one requirement asks, over all its grants.
+	maxRequirementPairs = 1000
 )
 
 // validateConnectionLists rejects empty, duplicate, or unsupported declarations. Only an export may hold "*".
@@ -193,7 +196,13 @@ func (r ConnectionRequirement) validateGrants() error {
 			return errors.New("connection grants must not be empty")
 		}
 	}
+	// Counted before the lists are read: a reader of pairs pays for each, and twice where it searches them.
+	pairs := 0
 	for _, grant := range r.AsGrants() {
+		if pairs += len(grant.Operations) * len(grant.ResourceTypes); pairs > maxRequirementPairs {
+			return fmt.Errorf("a connection requirement asks at most %d pairs of an operation and a resource type",
+				maxRequirementPairs)
+		}
 		if err := validateConnectionLists(grant.Operations, grant.ResourceTypes, false); err != nil {
 			return err
 		}

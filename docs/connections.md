@@ -53,7 +53,7 @@ requires:
         - {operations: [catalog, get], resource_types: ["k8s:karpenter.sh/nodepools"]}
 ```
 
-The first form is one grant. A requirement holds `grants`, or `operations` and `resource_types`. **Never write both**: this SDK refuses it, and Omniview 0.36.0 (SDK v0.20.0), which does not know `grants`, ignores it and gives all of the two lists on each other. `catalog` is written out: `get` does not bring it. Ask for what the plugin does and no more: a person is shown the pairs.
+The first form is one grant. A requirement asks at most 1,000 pairs. A requirement holds `grants`, or `operations` and `resource_types`. **Never write both**: this SDK refuses it, and Omniview 0.36.0 (SDK v0.20.0), which does not know `grants`, ignores it and gives all of the two lists on each other. `catalog` is written out: `get` does not bring it. Ask for what the plugin does and no more: a person is shown the pairs.
 
 An export may also hold `*`: every type, for `catalog`, `get` and `enumerate`. `*` never lends `update`; that needs a named type or group beside it. A requirement may not hold `*`. A requirement with `optional: true` is one the plugin runs without.
 
