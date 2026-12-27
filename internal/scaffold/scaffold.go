@@ -93,12 +93,17 @@ func (c *Creator) Mkdir(name string) error {
 		return err
 	}
 	// The identity is taken from a handle on the folder.
+	var info os.FileInfo
 	folder, err := c.Root.Open(native)
-	if err != nil {
-		return err
+	if err == nil {
+		info, err = folder.Stat()
+		err = errors.Join(err, folder.Close())
 	}
-	info, err := folder.Stat()
-	if err = errors.Join(err, folder.Close()); err != nil {
+	if err != nil {
+		// Not recorded yet, so it goes now: what is just made is empty, and Remove takes no other folder.
+		if now, statErr := c.Root.Lstat(native); statErr == nil && now.IsDir() {
+			_ = c.Root.Remove(native)
+		}
 		return err
 	}
 	c.created = append(c.created, entry{name: name, info: info})

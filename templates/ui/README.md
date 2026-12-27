@@ -7,6 +7,7 @@ ov plugin new release-notes
 cd release-notes/ui
 pnpm test
 pnpm run build
+cd ..
 ```
 
 Your plugin gets these files under your id and name, and a short README of its own. [Start a plugin](../../docs/ov.md#start-a-plugin) says what the command takes.
@@ -51,7 +52,7 @@ ov plugin pack --version 0.1.0            # writes dist/<id>.tar.gz
 ov plugin verify dist/*.tar.gz
 ```
 
-`verify` ends with `verdict: unverified`, and that is normal: it was given no host to compare the plugin with. If the archive cannot be read or breaks a rule, `verify` exits with 1 and says why.
+`verify` ends with `verdict: unverified`, and that is normal: it was given no host to compare the plugin with. An archive that breaks a rule, or is not a whole one, ends `verify` with status 1, and one that cannot be opened with 5; both say why.
 
 [The `ov` command](../../docs/ov.md) says what an archive holds, and the [plugin author guides](../../docs/README.md) go on from here, for example to a backend in Go.
 

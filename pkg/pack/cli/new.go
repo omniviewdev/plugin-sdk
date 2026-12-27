@@ -252,7 +252,7 @@ func pluginFiles(id, name string) ([]pluginFile, error) {
 }
 
 const newReadme = "# %s\n\n%s\n\n" +
-	"## Test and build\n\n```sh\ncd ui\npnpm install\npnpm test\npnpm run build\n```\n\n" +
+	"## Test and build\n\n```sh\ncd ui\npnpm install\npnpm test\npnpm run build\ncd ..\n```\n\n" +
 	"Commit `ui/pnpm-lock.yaml`.\n\n" +
 	"## Run it in Omniview\n\nIn the desktop app of an Omniview with the new interface: **Plugins**, **+**, " +
 	"**Link a development folder…**, and pick the folder that holds `plugin.yaml`.\n\n" +

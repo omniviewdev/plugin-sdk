@@ -77,8 +77,9 @@ func TestOvHoldsTheFilesOfTheUITemplate(t *testing.T) {
 		if d.IsDir() && (d.Name() == "node_modules" || d.Name() == "dist") {
 			return fs.SkipDir
 		}
-		// The README is of the template: a new plugin gets one of its own.
-		if !d.IsDir() && p != filepath.Join(uiTemplate, "README.md") {
+		// The README is of the template: a new plugin gets one of its own. The lockfile is what an install in place
+		// leaves.
+		if !d.IsDir() && d.Name() != "pnpm-lock.yaml" && p != filepath.Join(uiTemplate, "README.md") {
 			name, relErr := filepath.Rel(uiTemplate, p)
 			if relErr != nil {
 				return relErr
