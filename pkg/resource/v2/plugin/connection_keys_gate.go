@@ -13,7 +13,7 @@ import (
 //
 // A host that predates a member of a connection refuses a connection that has it: it decodes a connection strictly,
 // and a list that it refuses is every connection of the plugin. A plugin therefore sends the keys, the sign-in, the
-// former ids and the Target of a connection only on calls that announce the trait of each, on every path that carries
+// former ids, the Target and the unprompted sign-in of a connection only on calls that announce the trait of each, on every path that carries
 // a connection:
 // the lifecycle calls (a connection, a list of them, the status of one), and the ancillary calls that list, update or
 // watch connections. What it does not send, it does not rewrite: the plugin's own connections keep what they hold.
@@ -27,14 +27,15 @@ func connectionForHost(ctx context.Context, value any) (any, error) {
 	reads := connectionMembers{
 		keys: announcesConnectionKeys(ctx), signIn: announcesConnectionSignIn(ctx),
 		formerIDs: announcesConnectionFormerIDs(ctx), target: announcesFeature(ctx, resourcev2.FeatureConnectionTarget),
-		kinds: linkKindsOf(ctx),
+		unprompted: announcesFeature(ctx, resourcev2.FeatureConnectionUnpromptedSignIn),
+		kinds:      linkKindsOf(ctx),
 	}
 	return reads.of(value), nil
 }
 
 // connectionMembers is which of the optional members of a connection the caller reads.
 type connectionMembers struct {
-	keys, signIn, formerIDs, target bool
+	keys, signIn, formerIDs, target, unprompted bool
 	// kinds is which kinds of keys and sign-ins the caller reads.
 	kinds linkKinds
 }
@@ -43,6 +44,7 @@ type connectionMembers struct {
 func (m connectionMembers) lacks(c *types.Connection) bool {
 	return !m.keys && len(c.Keys) != 0 || !m.signIn && len(c.SignIn) != 0 ||
 		!m.formerIDs && len(c.FormerIDs) != 0 || !m.target && c.Target != "" ||
+		!m.unprompted && c.UnpromptedSignIn != "" ||
 		slices.ContainsFunc(c.Keys, m.unreadKey) || slices.ContainsFunc(c.SignIn, m.unreadSignIn)
 }
 
@@ -70,13 +72,16 @@ func (m connectionMembers) trim(c *types.Connection) {
 	if !m.target {
 		c.Target = ""
 	}
+	if !m.unprompted {
+		c.UnpromptedSignIn = ""
+	}
 }
 
 // forPlugin is what a plugin is sent of a connection, and given by its server: the keys, which it may have written
-// itself, and neither the sign-in, the former ids nor the Target, which a host never writes.
+// itself, and neither the sign-ins, the former ids nor the Target, which a host never writes.
 func forPlugin() connectionMembers {
 	return connectionMembers{
-		keys: true, signIn: false, formerIDs: false, target: false, kinds: linkKinds{every: true, later: ""},
+		keys: true, signIn: false, formerIDs: false, target: false, unprompted: false, kinds: linkKinds{every: true, later: ""},
 	}
 }
 

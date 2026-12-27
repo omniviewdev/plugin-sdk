@@ -160,6 +160,13 @@ const (
 	// It asks the host not to go on by itself when the Target changed, so the host announces it with
 	// plugin.Client.Announce. The SDK announces it for no host.
 	FeatureConnectionTarget Feature = "connectionTarget"
+	// FeatureConnectionUnpromptedSignIn is announced by a host that reads which
+	// connections share a sign-in that asks nobody: types.Connection.UnpromptedSignIn.
+	// A plugin sends it only on calls that announce it, for the reason that
+	// FeatureConnectionKeys gives. A plugin states nothing for it. It lets the host
+	// start connections by itself, so the host announces it with
+	// plugin.Client.Announce. The SDK announces it for no host.
+	FeatureConnectionUnpromptedSignIn Feature = "connectionUnpromptedSignIn"
 	// FeaturePointReads is announced by a host that reads Dimension.SelectsID and
 	// opens point reads (see ScopeForPointRead). A plugin sends the declaration only
 	// on calls that announce it, so a host that predates it never receives a field its
@@ -348,6 +355,7 @@ var knownFeatures = []Feature{
 	FeatureConditionsWithoutStatus,
 	FeatureActionFormHints,
 	FeatureConnectionTarget,
+	FeatureConnectionUnpromptedSignIn,
 	FeatureDeletesContents,
 	FeatureSessionProgress,
 	FeatureTypePlural,
@@ -396,6 +404,7 @@ var negotiatedFeatures = []Feature{
 	FeatureConditionsWithoutStatus,
 	FeatureActionFormHints,
 	FeatureConnectionTarget,
+	FeatureConnectionUnpromptedSignIn,
 	FeatureDeletesContents,
 	FeatureSessionProgress,
 	FeatureTypePlural,

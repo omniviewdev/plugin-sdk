@@ -253,6 +253,19 @@ A certificate authority renewed with the same key leaves the value as it is. A n
 
 A server URL with a user in it gives an empty `Target` (unknown), because `http.origin` refuses it, so a repoint of such a connection goes unseen. Never log the error of `url.Parse`: it can quote the URL, password included.
 
+## Sign in once, the others come back
+
+Where several connections use one sign-in, a person who signs in again should not have to press each. A plugin says so in `types.Connection.UnpromptedSignIn`, and a host may then start the others once one of them is proven good.
+
+The one value says two things, and a plugin states both or neither:
+
+1. **Which connections use one sign-in:** the same value, at most 128 bytes (`types.MaxUnpromptedSignInBytes`) of visible ASCII. Use a digest of what the sign-in is. It holds no secret, account or profile name.
+2. **That a start with it asks nobody,** in everything the start does: no browser, no login program or dialog that prompts, no code to type, no security key to touch, no fingerprint, no keychain or password manager to unlock.
+
+A host compares the value only between connections of one plugin, never across plugins.
+
+State it only where the configuration proves it, read without a call to the target and without running the login. A login program that might prompt gets no value: a host starts such a connection only when a person asks. A connection that needs no sign-in at all (a client certificate, a static token) has nothing to share and gets none. A saved profile with its own configuration has none, as for `Target`. The SDK sends it only to a host that announced `FeatureConnectionUnpromptedSignIn`.
+
 ## Say what a pending check waits for
 
 `CheckConnection` and `GetConnectionStatus` may return `PENDING` while the connection is not up yet. Set `types.ConnectionStatus.WaitsFor` when you know what it waits for: `types.ConnectionWaitsForLogin` for a login that is under way, whether its program runs, runs again in a while or waits for a person.

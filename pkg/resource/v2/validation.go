@@ -252,7 +252,18 @@ func validateConfiguredKeys(connection reflect.Value) error {
 	if err := validateFormerIDs(former); err != nil {
 		return err
 	}
+	if err := validateUnpromptedSignIn(connection.FieldByName("UnpromptedSignIn").String()); err != nil {
+		return err
+	}
 	return validateConnectionTarget(connection.FieldByName("Target").String())
+}
+
+// validateUnpromptedSignIn admits no sign-in, or a key of bounded visible ASCII. The error holds none of it.
+func validateUnpromptedSignIn(key string) error {
+	if len(key) > types.MaxUnpromptedSignInBytes || strings.ContainsFunc(key, func(r rune) bool { return r < '!' || r > '~' }) {
+		return invalid("the sign-in key of a connection is too long or not visible ASCII")
+	}
+	return nil
 }
 
 // validateConnectionTarget admits what a connection says it reaches: nothing, or bounded visible ASCII. The error holds
