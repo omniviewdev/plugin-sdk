@@ -14,10 +14,13 @@ type File struct {
 
 // Result is what Check says of one file.
 type Result struct {
-	// View is what was read of the file. It is empty for a file that was not read.
+	// View is what was read of the file, without the sections that are left out where it is Drawn. It is empty for a
+	// file that was not read.
 	View View
-	// OK says that the file has no issue, also none that the list of issues left out. Only such a view is drawn.
+	// OK says that the file has no issue, also none that the list of issues left out.
 	OK bool
+	// Drawn says that an app draws View: the file is OK, or each of its issues is LeftOut.
+	Drawn bool
 }
 
 // Check reads the view files of one plugin and says every problem of them, offline: those of each file, as Decode has
@@ -34,7 +37,7 @@ func Check(plugin string, files []File) ([]Result, []Issue) {
 	first := make(map[[2]string]string, len(files))
 	total := 0
 	for i, file := range files {
-		before := found.count()
+		before, leftOut := found.count(), found.leftOut
 		total += len(file.Data)
 		switch {
 		case i >= MaxViews:
@@ -55,6 +58,7 @@ func Check(plugin string, files []File) ([]Result, []Issue) {
 			checkOneOfAType(plugin, file.Name, view, typeLine, first, &found)
 		}
 		results[i].OK = found.count() == before
+		results[i].Drawn = found.count()-before == found.leftOut-leftOut
 	}
 	return results, nameUnlisted(found.list(), files, results)
 }

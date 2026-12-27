@@ -42,8 +42,10 @@ const (
 // has no alias, anchor, tag, merge key, repeated key or member that the format does not have.
 //
 // The issues are every problem of the file, in the order of its lines, at most MaxIssues and one that counts the rest.
-// A view with an issue is not drawn: what is returned beside issues holds only what could be read, for a tool that
-// says more about the file.
+// A view with an issue that is not LeftOut is not drawn: what is returned beside it holds only what could be read, for
+// a tool that says more about the file. Where every issue is LeftOut, the view that is returned is drawn: a file of a
+// later version costs the sections that this one cannot read, which the view is returned without, and never its
+// conditions.
 func Decode(data []byte) (View, []Issue) {
 	var found issues
 	view, _ := decode("", data, &found)
@@ -53,13 +55,17 @@ func Decode(data []byte) (View, []Issue) {
 // decode reads one file into found, and gives the view and the line of its type.
 func decode(file string, data []byte, found *issues) (View, int) {
 	d := decoder{file: file, found: found}
-	start := len(found.kept)
+	start, before, leftOut := len(found.kept), found.count(), found.leftOut
 	root := d.parse(data)
 	if root == nil {
 		return View{}, 0
 	}
 	view, typeLine := d.view(root)
 	found.sortFrom(start)
+	// The sections are taken out of a view that is drawn: a tool reads all of one that is not.
+	if len(d.lost) > 0 && found.count()-before == found.leftOut-leftOut {
+		view.Sections = without(view.Sections, d.lost)
+	}
 	return view, typeLine
 }
 
@@ -69,11 +75,21 @@ type decoder struct {
 	// path is the place of the node that is being read, as segments of a pointer. Each is a name of the format or a
 	// position, so none needs an escape.
 	path []string
+	// lost are the positions of the sections that have a word of a later version.
+	lost []int
 }
 
 // report adds an issue at line, at the place of the node that is being read or, with below, at a member of it.
 func (d *decoder) report(line int, message, hint string, below ...string) {
-	issue := Issue{File: d.file, Line: line, Message: message, Hint: hint}
+	d.add(Issue{File: d.file, Line: line, Message: message, Hint: hint}, below)
+}
+
+// unknown reports a word or a member that this version does not have, and a later one may.
+func (d *decoder) unknown(line int, message, hint string, below ...string) {
+	d.add(Issue{File: d.file, Line: line, Message: message, Hint: hint, unknown: true}, below)
+}
+
+func (d *decoder) add(issue Issue, below []string) {
 	// The path of an issue that is left out is not built.
 	if !d.found.full() && len(d.path)+len(below) > 0 {
 		issue.Path = "/" + strings.Join(append(slices.Clone(d.path), below...), "/")
@@ -231,9 +247,9 @@ func (d *decoder) members(node *yaml.Node, what string, allowed []string) (membe
 		case slices.Contains(allowed, key.Value):
 			out.values[key.Value] = value
 		case isMember(key.Value):
-			d.report(key.Line, `This version has no member "`+key.Value+`" in a `+what+".", hint, key.Value)
+			d.unknown(key.Line, `This version has no member "`+key.Value+`" in a `+what+".", hint, key.Value)
 		default:
-			d.report(key.Line, "This version does not know this member of a "+what+".", hint)
+			d.unknown(key.Line, "This version does not know this member of a "+what+".", hint)
 		}
 	}
 	return out, true
@@ -505,11 +521,56 @@ func (d *decoder) sections(node *yaml.Node) []Section {
 	out := make([]Section, len(items))
 	seen := ids{}
 	placed := make(map[SectionKind]bool)
+	// lost are the issues of the sections that are left out, and more those of them that were not kept.
+	var lost []Issue
+	more := 0
+	all := d.found
 	for i, item := range items {
+		var own issues
+		d.found = &own
 		d.at(strconv.Itoa(i), func() { out[i] = d.section(item, seen, placed) })
+		d.found = all
+		// Where a section has a word of a later version, that version may mean the rest of it too. The identity and the
+		// conditions are never left out.
+		if out[i].Kind != SectionIdentity && out[i].Kind != SectionConditions &&
+			slices.ContainsFunc(own.kept, isUnknown) {
+			d.lost = append(d.lost, i)
+			lost, more = append(lost, own.kept...), more+own.more
+			continue
+		}
+		for _, issue := range own.kept {
+			all.add(issue)
+		}
+		all.more += own.more
+	}
+	// A view of which no section is left is not drawn.
+	leftOut := len(d.lost) < len(items)
+	for _, issue := range lost {
+		issue.LeftOut = leftOut
+		all.add(issue)
+	}
+	all.more += more
+	if leftOut {
+		all.leftOut += more
 	}
 	return out
 }
+
+// without returns the sections but those at the positions, each with the number of those that were before it.
+func without(sections []Section, positions []int) []Section {
+	out := make([]Section, 0, len(sections)-len(positions))
+	for i := range sections {
+		if before := i - len(out); before < len(positions) && positions[before] == i {
+			continue
+		}
+		section := sections[i]
+		section.skipped = i - len(out)
+		out = append(out, section)
+	}
+	return out
+}
+
+func isUnknown(issue Issue) bool { return issue.unknown }
 
 func (d *decoder) section(node *yaml.Node, seen ids, placed map[SectionKind]bool) Section {
 	var out Section
@@ -536,7 +597,7 @@ func (d *decoder) section(node *yaml.Node, seen ids, placed map[SectionKind]bool
 	hint := "Use " + joinNames(sectionKinds()) + "."
 	d.required(m, memberKind, hint, func(node *yaml.Node) {
 		if _, text := d.text(node); text && kind == "" {
-			d.report(node.Line, "This version does not know this kind of section.", hint)
+			d.unknown(node.Line, "This version does not know this kind of section.", hint)
 		}
 	})
 	out.Kind = kind
@@ -646,7 +707,7 @@ func (d *decoder) cell(m members) (CellKind, unit.ID, map[string]string) {
 		}
 		unread = true
 		if ok {
-			d.report(node.Line, "This version does not know this cell.", "Use "+joinNames(cellKinds())+".")
+			d.unknown(node.Line, "This version does not know this cell.", "Use "+joinNames(cellKinds())+".")
 		}
 	})
 	switch node, stated := m.values[memberUnit]; {
@@ -677,7 +738,7 @@ func (d *decoder) cell(m members) (CellKind, unit.ID, map[string]string) {
 func (d *decoder) unit(node *yaml.Node) unit.ID {
 	text, ok := d.text(node)
 	if ok && !unit.Valid(unit.ID(text)) {
-		d.report(node.Line, "This version does not know this unit.", "Use "+unitNames()+".")
+		d.unknown(node.Line, "This version does not know this unit.", "Use "+unitNames()+".")
 		return ""
 	}
 	return unit.ID(text)
@@ -713,7 +774,7 @@ func (d *decoder) roles(node *yaml.Node) map[string]string {
 			if shortWord.MatchString(role) {
 				message = `This version does not know the role "` + role + `".`
 			}
-			d.report(node.Content[i+1].Line, message, hint)
+			d.unknown(node.Content[i+1].Line, message, hint)
 			continue
 		}
 		pair := resourcev2.TypePresentation{StatusRoles: map[string]string{word: role}}

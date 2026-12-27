@@ -25,6 +25,12 @@ type Issue struct {
 	Hint string `json:"hint,omitempty"`
 	// More is set on the one issue that counts those that were left out.
 	More int `json:"more,omitempty"`
+	// LeftOut is set where the issue costs its section alone: the file has a word or a member that this version does
+	// not know, and the view that is returned is without that section. An app draws the rest and notes the issue. To
+	// the one who writes the file it is an issue like any other.
+	LeftOut bool `json:"left_out,omitempty"`
+	// unknown is set on a word or a member that this version does not have.
+	unknown bool
 }
 
 // ValueFreeProblem gives the line and the sentence to a report that quotes only problems which hold nothing that a
@@ -64,6 +70,8 @@ func (i Issue) String() string {
 type issues struct {
 	kept []Issue
 	more int
+	// leftOut counts the issues that cost a section alone, kept or not.
+	leftOut int
 }
 
 func (s *issues) full() bool { return len(s.kept) >= MaxIssues }
@@ -72,6 +80,9 @@ func (s *issues) full() bool { return len(s.kept) >= MaxIssues }
 func (s *issues) count() int { return len(s.kept) + s.more }
 
 func (s *issues) add(issue Issue) {
+	if issue.LeftOut {
+		s.leftOut++
+	}
 	if s.full() {
 		s.more++
 		return

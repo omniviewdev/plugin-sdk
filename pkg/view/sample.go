@@ -159,7 +159,7 @@ func (o Object) Read(view View) []Reading {
 	var out []Reading
 	for i := range view.Sections {
 		section := &view.Sections[i]
-		base := "/sections/" + strconv.Itoa(i)
+		base := "/sections/" + strconv.Itoa(i+section.skipped)
 		add := func(path string, pointer Path, as shape) {
 			if pointer != "" {
 				out = append(out, o.at(pointer).read(as).reading(base+path, pointer))
