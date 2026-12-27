@@ -1,5 +1,5 @@
 /// <reference types="vite/client" />
-import { admit } from '@omniviewdev/runtime/ui/testing';
+import { admit, wordyLabels } from '@omniviewdev/runtime/ui/testing';
 import { expect, test } from 'vitest';
 
 import manifest from '../../plugin.yaml?raw';
@@ -13,6 +13,13 @@ test('the host admits the contribution', () => {
   const problems = result.ok ? [] : result.problems;
   // The message is what a report of the failed test shows.
   expect(problems, problems.join('\n')).toEqual([]);
+});
+
+// A label or a title of more than four words, or a tip of more than three, is a sentence where a name belongs: shorten
+// it, or, when it is the name of a kind, list it in `names`. Only the words that are data are read. What a hook or a
+// component makes is not: a test of its page uses `expectNoProse`.
+test('the labels of the contribution are short', () => {
+  expect(wordyLabels(entry.contributionV1)).toEqual([]);
 });
 
 
