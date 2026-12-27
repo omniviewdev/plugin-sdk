@@ -1263,6 +1263,32 @@ adds a default.
 Only an action's descriptor takes titles and defaults. A native query's input schema and a check
 param's schema refuse them.
 
+### A field that shows what stands
+
+A parameter of an action that accepts chosen objects (`Accepts`) may say where in such an object the value
+that it sets stands now, with `SchemaProperty.Path`: a JSON Pointer (RFC 6901) below the root of the
+object's body, such as `/spec/limits/cpu`. An element of a list is named by its index:
+`/spec/disruption/budgets/0/nodes`. The host reads the object itself and shows what stands there in the
+field. No code of the plugin runs, so the form opens while the plugin sleeps.
+
+```go
+"cpu": {Type: action.SchemaString, Title: "CPU", Path: "/spec/limits/cpu"},
+```
+
+- Only a string, number, integer or boolean parameter has a path: not one within an object or a list, and
+  none of an action that accepts nothing.
+- A host shows a value only where it can read one: with several objects chosen, only where all of them
+  agree. Where it cannot read, or a value is withheld, it says that it does not know. It never guesses.
+- A value of another type is shown as text where the parameter's type can hold it so: the number `1000` in
+  a string parameter. Otherwise it is not known.
+- A field that the person left alone is not sent, whatever it showed. **A planner reads a parameter that it
+  is not sent as "leave it as it is", never as "remove it"**: the person may not have seen what stands.
+- A path is one place. It cannot say "the entry that your plan would change", such as the budget without a
+  schedule among several: name a place only where the plan writes that very place, or accept that the
+  form shows what stands there and no more.
+- Sent only to a host that announces `actionFormPaths`, which the SDK does for every host that has it. An
+  older host is sent the action without the paths, and pins a run to what it was sent.
+
 ### The read
 
 The named action is declared with the one that names it: a finite read of the same scope, without a

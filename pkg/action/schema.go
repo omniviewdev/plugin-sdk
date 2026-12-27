@@ -40,6 +40,11 @@ type SchemaProperty struct {
 	// sends it. Only a string, number, integer or boolean property of an object that does not require it has one,
 	// of its own type and within its enum, bounds and minLength.
 	Default json.RawMessage `budget:"free-when-absent" json:"default,omitempty"`
+	// Path is where in a chosen object the value that this parameter sets stands now: a JSON Pointer (RFC 6901) below
+	// the root of its body, through maps and by index through lists. A host shows what stands there in the parameter's
+	// field, from its own reading of the object, and runs no code of the plugin for it. Only a string, number, integer
+	// or boolean parameter of an action that accepts chosen objects has one. Empty: none is shown.
+	Path string `budget:"free-when-absent" json:"path,omitempty"`
 
 	explicitEmptyDescription bool
 }

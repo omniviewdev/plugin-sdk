@@ -153,6 +153,9 @@ func inspectDescriptor(d *Descriptor) (actionFootprint, error) {
 	if err := validateReversedBy(d); err != nil {
 		return actionFootprint{}, err
 	}
+	if err := validateFormPaths(d); err != nil {
+		return actionFootprint{}, err
+	}
 	if d.ProgressSchema != nil && !d.Streaming {
 		return actionFootprint{}, errors.New("action progress schema requires streaming")
 	}

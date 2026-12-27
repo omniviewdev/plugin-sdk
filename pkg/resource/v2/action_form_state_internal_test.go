@@ -321,11 +321,15 @@ func TestParseFormState(t *testing.T) {
 
 // Only an action's declaration is stripped for a host that does not read the hints, so no other schema takes them.
 func TestANativeQueryInputTakesNoFormHints(t *testing.T) {
-	queries := []NativeQueryDescriptor{{Language: "sql", InputSchema: sdkaction.Schema{
-		Properties: map[string]sdkaction.SchemaProperty{"q": {Type: sdkaction.SchemaString, Title: "Query"}},
-	}}}
-	if err := validateNativeQueryDescriptors(queries); ErrorCode(err) != "INVALID_REQUEST" {
-		t.Fatalf("admitted: %v", err)
+	for _, q := range []sdkaction.SchemaProperty{
+		{Type: sdkaction.SchemaString, Title: "Query"}, {Type: sdkaction.SchemaString, Path: "/spec/q"},
+	} {
+		queries := []NativeQueryDescriptor{{Language: "sql", InputSchema: sdkaction.Schema{
+			Properties: map[string]sdkaction.SchemaProperty{"q": q},
+		}}}
+		if err := validateNativeQueryDescriptors(queries); ErrorCode(err) != "INVALID_REQUEST" {
+			t.Errorf("admitted %+v: %v", q, err)
+		}
 	}
 }
 

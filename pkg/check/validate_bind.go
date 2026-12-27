@@ -44,8 +44,9 @@ func (x *checker) param(name string, p Param) {
 		return
 	}
 	// Only after the schema compiled: one that holds itself has no end to walk.
-	if p.Schema.HasFormHints() {
-		x.fail("params.*.schema", "the schema of a param has no title or default: the default of the param is the one")
+	if p.Schema.HasFormHints() || p.Schema.HasFormPaths() {
+		x.fail("params.*.schema",
+			"the schema of a param has no title or default, and no path: the default of the param is the one")
 		return
 	}
 	if len(p.Default) == 0 {

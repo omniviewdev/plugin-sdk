@@ -1339,8 +1339,9 @@ func validateNativeQueryDescriptors(queries []NativeQueryDescriptor) error {
 		if err := actionValidationError(sdkaction.ValidateSchema(query.InputSchema)); err != nil {
 			return err
 		}
-		if query.InputSchema.HasFormHints() {
-			return invalid("a native query input takes no schema title or default")
+		// Only an action's catalog is sent without these to a host that does not read them: a query's is sent as it is.
+		if query.InputSchema.HasFormHints() || query.InputSchema.HasFormPaths() {
+			return invalid("a native query input takes no schema title, default or path")
 		}
 	}
 	return nil

@@ -8,7 +8,7 @@
     "traits"
   ],
   "direction": "both",
-  "digest": "sha256:bc197a4458e21918347e6d1a4d41320f733f2b2ae750c698ae61b89ad3e23aad",
+  "digest": "sha256:6aaa120b62f020691df3ec6e0e2ef55f849cb3dbb5c04ae89e644b5e4bf1bfa5",
   "items": [
     {
       "key": "enum:omniview.sdk.common.v1.ConnectionAutoConnectRetry",
@@ -2219,6 +2219,10 @@
       "since": 10
     },
     {
+      "key": "negotiated:trait:actionFormPaths",
+      "since": 26
+    },
+    {
       "key": "negotiated:trait:actionPlan",
       "since": 25
     },
@@ -3581,6 +3585,10 @@
     {
       "key": "trait:actionFormHints",
       "since": 10
+    },
+    {
+      "key": "trait:actionFormPaths",
+      "since": 26
     },
     {
       "key": "trait:actionPlan",
