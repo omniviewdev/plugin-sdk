@@ -3,6 +3,18 @@
 The contract changes of each release of the SDK, from the snapshots of its surfaces (pkg/contract/snapshots).
 Written by hack/release.sh; do not edit a section by hand.
 
+## v0.80.1 - 2026-12-27
+
+### Contract changes
+
+No contract changes.
+
+## Notes for plugin authors: v0.80.1
+
+- The state of a `PENDING` connection (`GetConnectionStatus`) may now say that it waits for a login: a plugin whose first
+  start runs a login program sets `WaitsFor` there, so that Omniview can say so while the start still runs. See [say what
+  a pending check waits for](docs/connections.md#say-what-a-pending-check-waits-for).
+
 ## v0.80.0 - 2026-12-27
 
 ### Contract changes
