@@ -81,9 +81,9 @@ exports:
         resource_types: [k8s:karpenter.sh/nodeoverlays]
 ```
 
-An operation of one grant never reaches a type of another, and what two grants hold of one type adds up. An export holds at most 1,000 types over all its grants.
+An operation of one grant never reaches a type of another, and what two grants hold of one type adds up. A grant never narrows another: where one block lends `update` on `x/*`, a read-only grant for `x/y` takes nothing away. An export holds at most 1,000 types over all its grants.
 
-An older host never lends more than the newer one means. Omniview 0.36.0 ignores `grants` and lends the first block alone, so keep in it what such a host is to lend (it needs a first block: without one it drops the plugin). A host built with plugin SDK v0.60 to v0.81 refuses the manifest for the unknown key, so publish with a `min_ide_version` of the first Omniview that reads `grants`.
+An older host never lends more than the newer one means. Omniview 0.36.0 ignores `grants` and lends the first block alone, so keep in it what such a host is to lend (it needs a first block: without one it drops the plugin). A host built with plugin SDK v0.57 to v0.81 refuses the manifest for the unknown key. Publish with a `min_ide_version` of the first Omniview that reads `grants`: it keeps the release from older stable versions only, since a preview or nightly build passes it and refuses the package itself.
 
 ## Wire the controller and hooks
 
