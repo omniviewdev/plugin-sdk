@@ -42,10 +42,8 @@ const (
 	// The cache is the user's own.
 	folderMode, fileMode = 0o700, 0o600
 
-	// askedTimeout is how long npm has for an app that was asked for, and implicitTimeout for the one that
-	// min_ide_version names, which a check can do without.
-	askedTimeout    = 2 * time.Minute
-	implicitTimeout = 30 * time.Second
+	// askedTimeout is how long npm has.
+	askedTimeout = 2 * time.Minute
 )
 
 var (
@@ -109,15 +107,16 @@ func FetchApp(ctx context.Context, spec string, opts FetchOptions) (*FetchedApp,
 }
 
 func fetchApp(ctx context.Context, spec string, opts FetchOptions) (*FetchedApp, error) {
-	kept := appCache(opts.CacheDir)
+	if app := cachedApp(spec, opts.CacheDir); app != nil {
+		return app, nil
+	}
+	kept := appsDir(opts.CacheDir)
+	if kept != "" && os.MkdirAll(kept, folderMode) != nil {
+		kept = ""
+	}
 	if kept != "" && exactVersion(spec) {
-		held := filepath.Join(kept, spec)
-		if app, err := pack.ReadApp(held); err == nil {
-			app.Release = spec
-			return &FetchedApp{App: app, Version: spec, From: "cache"}, nil
-		}
 		// What is there and cannot be read is fetched anew.
-		if err := os.RemoveAll(held); err != nil {
+		if err := os.RemoveAll(filepath.Join(kept, spec)); err != nil {
 			kept = ""
 		}
 	}
@@ -154,8 +153,22 @@ func fetchApp(ctx context.Context, spec string, opts FetchOptions) (*FetchedApp,
 	return app, nil
 }
 
-// appCache is the folder that holds a folder for each version; empty when there can be none.
-func appCache(dir string) string {
+// cachedApp is the app of the version spec as it is kept, or nil. It writes nothing and starts nothing.
+func cachedApp(spec, cacheDir string) *FetchedApp {
+	kept := appsDir(cacheDir)
+	if kept == "" || !exactVersion(spec) {
+		return nil
+	}
+	app, err := pack.ReadApp(filepath.Join(kept, spec))
+	if err != nil {
+		return nil
+	}
+	app.Release = spec
+	return &FetchedApp{App: app, Version: spec, From: "cache"}
+}
+
+// appsDir is the folder that holds a folder for each version; empty when there can be none.
+func appsDir(dir string) string {
 	if dir == "" {
 		user, err := os.UserCacheDir()
 		if err != nil {
@@ -163,11 +176,7 @@ func appCache(dir string) string {
 		}
 		dir = filepath.Join(user, "omniview", "ov")
 	}
-	dir = filepath.Join(dir, "apps")
-	if os.MkdirAll(dir, folderMode) != nil {
-		return ""
-	}
-	return dir
+	return filepath.Join(dir, "apps")
 }
 
 // unpackApp has npm put the package of spec into work, and takes its contract out of it into work/contract.
@@ -342,9 +351,9 @@ func packageVersion(manifest []byte) (string, error) {
 	return held.Version, nil
 }
 
-// checkContract compares what the plugin uses of the app with the app builds that were asked for. With none, it asks
-// for the release of min_ide_version, which is what the plugin says it runs on, else for the app of the installed
-// runtime.
+// checkContract compares what the plugin uses of the app with the app builds that were asked for. With none, it opens
+// no connection: it takes the release of min_ide_version, which is what the plugin says it runs on, when that is kept,
+// else the app of the installed runtime.
 func (c *checker) checkContract(ctx context.Context) outcome {
 	if c.facts == nil {
 		return notRun("there is no archive")
@@ -355,7 +364,7 @@ func (c *checker) checkContract(ctx context.Context) outcome {
 	if len(c.opts.Apps) > 0 {
 		return c.compareAsked(ctx)
 	}
-	return c.compareOwn(ctx)
+	return c.compareOwn()
 }
 
 // compareAsked compares with each app of Options.Apps. One that nothing is known of is a stage that could not run.
@@ -363,7 +372,7 @@ func (c *checker) compareAsked(ctx context.Context) outcome {
 	asked := slices.Compact(slices.Sorted(slices.Values(c.opts.Apps)))
 	var unknown []string
 	for _, spec := range asked {
-		if err := c.compareFetched(ctx, spec, askedTimeout, c.meta.MinIDEVersion, len(asked) > 1); err != nil {
+		if err := c.compareFetched(ctx, spec, len(asked) > 1); err != nil {
 			unknown = append(unknown, err.Error())
 		}
 	}
@@ -373,42 +382,40 @@ func (c *checker) compareAsked(ctx context.Context) outcome {
 	return ran
 }
 
-func (c *checker) compareFetched(ctx context.Context, spec string, timeout time.Duration, minimum string,
-	named bool,
-) error {
-	app, err := FetchApp(ctx, spec, FetchOptions{CacheDir: c.opts.CacheDir, Timeout: min(timeout, c.opts.timeout())})
+func (c *checker) compareFetched(ctx context.Context, spec string, named bool) error {
+	app, err := FetchApp(ctx, spec, FetchOptions{CacheDir: c.opts.CacheDir, Timeout: min(askedTimeout, c.opts.timeout())})
 	if err != nil {
 		return err
 	}
-	_, err = c.compare(app.App, app.Name(), app.From, minimum, named)
+	_, err = c.compare(app.App, app.Name(), app.From, c.meta.MinIDEVersion, named)
 	return errors.Join(err, app.Close())
 }
 
-// compareOwn compares with the app that the plugin itself points at. None of it is asked for, so an app that cannot be
-// had stops nothing.
-func (c *checker) compareOwn(ctx context.Context) outcome {
-	minimum, why := c.meta.MinIDEVersion, ""
+// compareOwn compares with the app that the plugin itself points at, with what is on the disk. None of it was asked
+// for, so what is not there stops nothing.
+func (c *checker) compareOwn() outcome {
+	minimum := c.meta.MinIDEVersion
 	if minimum != "" {
-		err := c.compareFetched(ctx, minimum, implicitTimeout, minimum, false)
-		if err == nil {
-			return ran
+		if kept := cachedApp(minimum, c.opts.CacheDir); kept != nil {
+			if _, err := c.compare(kept.App, kept.Name(), kept.From, minimum, false); err == nil {
+				return ran
+			}
 		}
-		why = err.Error()
 	}
 	version, app, found, err := c.installedApp()
 	switch {
 	case err != nil:
 		return couldNot("the contract index in " + runtimePackage + " cannot be read: " + reason(err))
+	case !found && minimum == "":
+		c.notCompared("No app was compared: ui/node_modules holds no @omniviewdev/runtime with a contract index.")
+		return notRun("no app to compare with")
 	case !found:
-		c.report(StageContract, contract.RuleNoHost, contract.SeverityInfo, "", 0,
-			"No app was compared: ui/node_modules holds no @omniviewdev/runtime with a contract index.")
-		if why != "" {
-			return notRun("no app to compare with: " + why)
-		}
+		c.notComparedWith(minimum)
 		return notRun("no app to compare with")
 	case app.Older(minimum):
 		// An app that the plugin says it does not run on says nothing about it.
-		return notRun("the app of the installed runtime is older than min_ide_version " + minimum + ", and " + why)
+		c.notComparedWith(minimum)
+		return notRun("the app of the installed runtime is older than min_ide_version " + minimum)
 	}
 	target, err := c.compare(app, runtimeName+"@"+version, "ui/node_modules", "", false)
 	if err != nil {
@@ -416,8 +423,18 @@ func (c *checker) compareOwn(ctx context.Context) outcome {
 	}
 	if minimum != "" {
 		c.targets[target].NotCompared = append(c.targets[target].NotCompared, "min_ide_version "+minimum)
+		c.notComparedWith(minimum)
 	}
 	return ran
+}
+
+// notComparedWith says that the release of min_ide_version was not looked at, and how to.
+func (c *checker) notComparedWith(minimum string) {
+	c.notCompared("Not compared with " + minimum + ", the min_ide_version; run with --app " + minimum + ".")
+}
+
+func (c *checker) notCompared(message string) {
+	c.report(StageContract, contract.RuleNoHost, contract.SeverityInfo, "", 0, message)
 }
 
 // compare adds what the app lacks of the plugin, and the app as a target, whose place among the targets it gives.

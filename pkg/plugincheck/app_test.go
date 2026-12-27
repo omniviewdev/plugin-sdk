@@ -361,44 +361,76 @@ func TestWhatIsNoVersionAndNoTagIsRefused(t *testing.T) {
 	require.ErrorContains(t, err, "../x")
 }
 
-// Without --app, the release that min_ide_version names is what the plugin says it runs on.
-func TestWithoutAnAppTheOneOfMinIDEVersionIsAsked(t *testing.T) {
+// installed puts the package of the members where pnpm would.
+func installed(plugin map[string]string, members []member) map[string]string {
+	for _, m := range members {
+		if rest, ok := strings.CutPrefix(m.name, "package/"); ok {
+			plugin["ui/node_modules/@omniviewdev/runtime/"+rest] = m.body
+		}
+	}
+	return plugin
+}
+
+// said is the messages of the findings that say what was not compared.
+func said(report plugincheck.Report) []string {
+	out := []string{}
+	for _, f := range report.Findings {
+		if f.Rule == contract.RuleNoHost {
+			out = append(out, f.Message)
+		}
+	}
+	return out
+}
+
+// Without --app nothing goes to the network: the release of min_ide_version is compared with only when it is kept.
+func TestWithoutAnAppNothingIsFetched(t *testing.T) {
 	r := npm(t)
 	members := build(t, "0.37.0", "0.37.0")
 	old := lacking(t, members[4].body, capabilities, "capability:agent")
 	r.publish(t, "0.37.0", tarball(t, changed(members, members[4].name, old)))
-	report := check(t, plugincheck.Options{Dir: write(t, asking("0.37.0")), CacheDir: r.cache})
+	dir := write(t, asking("0.37.0"))
+	without := func() plugincheck.Report {
+		t.Helper()
+		return check(t, plugincheck.Options{Dir: dir, CacheDir: r.cache})
+	}
+
+	report := without()
+	require.Empty(t, r.runs(t), "no program is started")
+	require.Empty(t, r.held(t), "and no folder is made")
+	require.Empty(t, rules(report), report.Findings)
+	require.False(t, report.Incomplete())
+	require.Empty(t, report.Targets)
+	require.Len(t, said(report), 1)
+	require.Contains(t, said(report)[0], "run with --app 0.37.0")
+
+	// Once it was asked for, it is there.
+	against(t, r, dir, "0.37.0")
+	report = without()
+	require.Len(t, r.runs(t), 1)
 	require.Equal(t, []string{"error K004"}, rules(report), report.Findings)
 	require.Equal(t, "@omniviewdev/runtime@0.37.0", report.Targets[0].App)
+	require.Equal(t, "cache", report.Targets[0].From)
+	require.Empty(t, said(report))
 }
 
-// A release that is not out yet, or no network, stops nothing: the installed runtime stands in where it can.
-func TestAMinIDEVersionThatCannotBeHadFallsBackToTheInstalledRuntime(t *testing.T) {
-	installed := func(t *testing.T, plugin map[string]string, members []member) map[string]string {
-		t.Helper()
-		for _, m := range members {
-			if rest, ok := strings.CutPrefix(m.name, "package/"); ok {
-				plugin["ui/node_modules/@omniviewdev/runtime/"+rest] = m.body
-			}
-		}
-		return plugin
-	}
+func TestAMinIDEVersionThatIsNotKeptIsComparedWithTheInstalledRuntime(t *testing.T) {
 	r := npm(t)
-	report := check(t, plugincheck.Options{Dir: write(t, asking("9.0.0")), CacheDir: r.cache})
-	require.Empty(t, rules(report), report.Findings)
-	require.False(t, report.Incomplete(), "no app was asked for")
-	require.Empty(t, report.Targets)
+	line := "Not compared with 9.0.0, the min_ide_version; run with --app 9.0.0."
+
+	// A runtime from before the package said what it compares as.
+	old := without(without(build(t, "0.37.0", "0.37.0"), "package/dist/contract/app.json"), "package/dist/contract/sdk/")
+	report := check(t, plugincheck.Options{Dir: write(t, installed(asking("9.0.0"), old)), CacheDir: r.cache})
+	require.Equal(t, "ui/node_modules", report.Targets[0].From)
+	require.Contains(t, report.Targets[0].NotCompared, "min_ide_version 9.0.0")
+	require.Equal(t, []string{line}, said(report))
+	require.False(t, report.Incomplete())
 
 	// An installed app that is older than the plugin asks for says nothing about it, and is no error.
-	plugin := installed(t, asking("9.0.0"), build(t, "0.37.0", "0.37.0"))
+	plugin := installed(asking("9.0.0"), build(t, "0.37.0", "0.37.0"))
 	report = check(t, plugincheck.Options{Dir: write(t, plugin), CacheDir: r.cache})
 	require.Empty(t, rules(report), report.Findings)
 	require.Empty(t, report.Targets)
-	require.Contains(t, stage(t, report, plugincheck.StageContract).Reason, "9.0.0")
-
-	// One from before the package said what it compares as is compared, and min_ide_version is named.
-	old := without(without(build(t, "0.37.0", "0.37.0"), "package/dist/contract/app.json"), "package/dist/contract/sdk/")
-	report = check(t, plugincheck.Options{Dir: write(t, installed(t, asking("9.0.0"), old)), CacheDir: r.cache})
-	require.Equal(t, "ui/node_modules", report.Targets[0].From)
-	require.Contains(t, report.Targets[0].NotCompared, "min_ide_version 9.0.0")
+	require.Equal(t, []string{line}, said(report))
+	require.Contains(t, stage(t, report, plugincheck.StageContract).Reason, "older than min_ide_version 9.0.0")
+	require.Empty(t, r.runs(t))
 }

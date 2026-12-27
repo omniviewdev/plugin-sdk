@@ -59,7 +59,7 @@ README.md: warning publish.placeholder: The text of the template is still in the
 | `go` | `go build ./pkg`, `go vet` and `go test`, with `GOWORK=off` as the app builds a linked folder. | no |
 | `ui` | `pnpm install --frozen-lockfile` where the packages are missing or behind, then your `typecheck`, `test` and `build` scripts. A `typecheck` that `build` names is not run twice. | no |
 | `archive` | Packs what was built into a temporary folder and verifies it, as `pack` and `verify` do. | no |
-| `contract` | Compares what the plugin uses with an app build: those of `--app`, else the release of `min_ide_version`, else the one of your installed `@omniviewdev/runtime`. See [Which app](#which-app). | no |
+| `contract` | Compares what the plugin uses with an app build: those of `--app`, else the one of your installed `@omniviewdev/runtime`. See [Which app](#which-app). | no |
 | `publish` | What a listing needs: the catalog keys, a GitHub repository, a README, `LICENSE`, an icon, your own words in place of the template's. Warnings, errors with `--publish`. | yes |
 
 A check writes what `pnpm install` and `pnpm run build` write (`node_modules`, `ui/dist`), and nothing else. It runs your build and test scripts with your environment, so check only code that you would run.
@@ -80,7 +80,7 @@ The contract of an app build is in its `@omniviewdev/runtime` package. `ov` gets
 
 - A build refuses a plugin whose `min_ide_version` is newer than what it compares itself as: that is the error `app.too-old`.
 - With `--app`, an app that nothing is known of (not published, no network, no npm, a release up to 0.36.0, which carries no contract) is never a pass: the exit status is 5.
-- Without `--app`, `check` asks for the release that `min_ide_version` names. When that cannot be had, it compares with the installed runtime and says that `min_ide_version` was not compared. An installed runtime that is older than `min_ide_version` is not compared with.
+- Without `--app`, `check` opens no connection and needs no npm. It compares with the release that `min_ide_version` names when an earlier `--app` kept it, else with the installed runtime, and then says `Not compared with 0.37.0, the min_ide_version; run with --app 0.37.0.` An installed runtime that is older than `min_ide_version` is not compared with.
 - Packages from before they named their SDK hold the app's own parts alone: what the plugin uses of the SDK is then listed as not compared.
 
 ## Pack a plugin
