@@ -1,6 +1,8 @@
 package view_test
 
 import (
+	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -63,4 +65,22 @@ func TestWhatMayMeanMoreThanOneSectionRefusesTheFile(t *testing.T) {
 			assert.False(t, results[0].Drawn)
 		})
 	}
+}
+
+// More unknown words than the list of issues holds cost their section as few do, and the line that counts them too.
+func TestMoreUnknownWordsThanAreListedCostTheirSection(t *testing.T) {
+	var many strings.Builder
+	for i := range view.MaxIssues + 1 {
+		fmt.Fprintf(&many, ", later%d: x", i)
+	}
+	file := later + "sections:\n  - {id: a, kind: tags, title: A, items: /a" + many.String() + "}\n" + known
+
+	read, issues := view.Decode([]byte(file))
+	require.Len(t, issues, view.MaxIssues+1)
+	assert.True(t, issues[view.MaxIssues].LeftOut)
+	require.Len(t, read.Sections, 1)
+
+	results, issues := view.Check("", []view.File{{Name: "a.yaml", Data: []byte(file + "  - {id: b, kind: tags}\n")}})
+	assert.False(t, results[0].Drawn)
+	assert.False(t, issues[len(issues)-1].LeftOut)
 }

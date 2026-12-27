@@ -97,7 +97,11 @@ func (s *issues) sortFrom(from int) {
 
 func (s *issues) list() []Issue {
 	if s.more > 0 {
-		return append(s.kept, Issue{Message: "and " + strconv.Itoa(s.more) + " more", More: s.more})
+		return append(s.kept, Issue{
+			Message: "and " + strconv.Itoa(s.more) + " more", More: s.more,
+			// So that a reader of the list alone tells a view that is drawn as Result.Drawn does.
+			LeftOut: s.leftOut == s.count(),
+		})
 	}
 	return s.kept
 }
