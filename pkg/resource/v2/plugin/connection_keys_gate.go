@@ -28,7 +28,7 @@ func connectionForHost(ctx context.Context, value any) (any, error) {
 		keys: announcesConnectionKeys(ctx), signIn: announcesConnectionSignIn(ctx),
 		formerIDs: announcesConnectionFormerIDs(ctx), target: announcesFeature(ctx, resourcev2.FeatureConnectionTarget),
 		unprompted: announcesFeature(ctx, resourcev2.FeatureConnectionUnpromptedSignIn),
-		kinds: linkKindsOf(ctx),
+		kinds:      linkKindsOf(ctx),
 	}
 	return reads.of(value), nil
 }
