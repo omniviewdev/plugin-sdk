@@ -1,14 +1,14 @@
 {
   "id": "sdk/resource@5",
   "native": "ResourceWire",
-  "revision": 25,
+  "revision": 26,
   "kind": [
     "proto",
     "wire-json",
     "traits"
   ],
   "direction": "both",
-  "digest": "sha256:44a9f98ea079d04762c2512900490c00b587b6a998f5f1ac8dc2988db3d26235",
+  "digest": "sha256:6aaa120b62f020691df3ec6e0e2ef55f849cb3dbb5c04ae89e644b5e4bf1bfa5",
   "items": [
     {
       "key": "enum:omniview.sdk.common.v1.ConnectionAutoConnectRetry",
@@ -2219,6 +2219,10 @@
       "since": 10
     },
     {
+      "key": "negotiated:trait:actionFormPaths",
+      "since": 26
+    },
+    {
       "key": "negotiated:trait:actionPlan",
       "since": 25
     },
@@ -2273,6 +2277,10 @@
     {
       "key": "negotiated:trait:connectionTarget",
       "since": 11
+    },
+    {
+      "key": "negotiated:trait:connectionUnpromptedSignIn",
+      "since": 26
     },
     {
       "key": "negotiated:trait:connectionWait",
@@ -2765,6 +2773,10 @@
     {
       "key": "prop:plugin.connectionOverlayUpsert.uid:string",
       "since": 1
+    },
+    {
+      "key": "prop:plugin.connectionOverlayUpsert.unpromptedSignIn:string:optional",
+      "since": 26
     },
     {
       "key": "prop:plugin.connectionOverlayWire.disabledIDs:[]string",
@@ -3411,6 +3423,10 @@
       "since": 1
     },
     {
+      "key": "prop:types.Connection.unpromptedSignIn:string:optional",
+      "since": 26
+    },
+    {
       "key": "prop:types.ConnectionAutoConnect.enabled:bool",
       "since": 1
     },
@@ -3571,6 +3587,10 @@
       "since": 10
     },
     {
+      "key": "trait:actionFormPaths",
+      "since": 26
+    },
+    {
       "key": "trait:actionPlan",
       "since": 25
     },
@@ -3641,6 +3661,10 @@
     {
       "key": "trait:connectionTarget",
       "since": 11
+    },
+    {
+      "key": "trait:connectionUnpromptedSignIn",
+      "since": 26
     },
     {
       "key": "trait:connectionWait",

@@ -48,6 +48,10 @@ func pinsDescriptor(pinned, declared sdkaction.Descriptor) bool {
 	if equalActionDescriptors(pinned, declared) || equalActionDescriptors(pinned, declared.WithoutFormHints()) {
 		return true
 	}
+	if declared.ParamsSchema != nil && declared.ParamsSchema.HasFormPaths() &&
+		pinsDescriptor(pinned, declared.WithoutFormPaths()) {
+		return true
+	}
 	if declared.ReversedBy != "" && pinsDescriptor(pinned, declared.WithoutReversedBy()) {
 		return true
 	}

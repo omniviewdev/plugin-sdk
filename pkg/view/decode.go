@@ -130,14 +130,18 @@ func (d *decoder) parse(data []byte) *yaml.Node {
 	return nil
 }
 
-// notYAML reports what the parser could not read, with its line and no word of its diagnostic.
+// notYAML reports what the parser could not read, with its line and what is wrong, in no word of its diagnostic.
 func (d *decoder) notYAML(err error) {
 	// The parser refuses an alias of no anchor itself, and names no line.
 	if strings.Contains(err.Error(), "unknown anchor") {
 		d.report(0, "An alias is not allowed.", "Write the value out where it is used.")
 		return
 	}
-	d.report(lineIn(err.Error()), "The file is not valid YAML.", "Correct the YAML at this line.")
+	message, hint := "The file is not valid YAML.", "Correct the YAML at this line."
+	if fault, fix, known := yamlFault(err); known {
+		message, hint = "The file is not valid YAML: "+fault+".", fix
+	}
+	d.report(faultLine(err), message, hint)
 }
 
 // refused reports a refusal of the walk. Its sentence is taken from the walk's reason and its path is rewritten, so

@@ -34,6 +34,8 @@ func NewClient(c grpc.ClientConnInterface) *Client { return &Client{conn: c} }
 //   - FeatureActionFormHints: a form shows the defaults that a run fills in, and pins them as they are written.
 //   - FeatureActionPlan: it asks for the plan of an action that accepts chosen objects, shows it and writes it.
 //   - FeatureConnectionTarget: it does not go on by itself with a connection whose Target changed.
+//   - FeatureConnectionUnpromptedSignIn: it starts by itself only after a sign-in was proven good, compares the value
+//     among the connections of one plugin, and neither shows nor records it.
 //
 // The SDK announces every other feature itself, and none of these: a host that only raises its SDK is sent none of
 // their members. One that comes all the same is dropped before the host sees it. Call Announce before the first call to
@@ -70,21 +72,31 @@ func (c *Client) announced(ctx context.Context) context.Context {
 	return announceFeatureExtensions(ctx)
 }
 
-// received drops from a decoded result the Target of a connection that this client did not ask for.
+// received drops from a decoded result the members of a connection that this client did not ask for.
 func (c *Client) received(out any) {
-	if c.announces(resourcev2.FeatureConnectionTarget) {
+	target := c.announces(resourcev2.FeatureConnectionTarget)
+	unprompted := c.announces(resourcev2.FeatureConnectionUnpromptedSignIn)
+	if target && unprompted {
 		return
+	}
+	drop := func(connection *types.Connection) {
+		if !target {
+			connection.Target = ""
+		}
+		if !unprompted {
+			connection.UnpromptedSignIn = ""
+		}
 	}
 	switch v := out.(type) {
 	case *types.Connection:
-		v.Target = ""
+		drop(v)
 	case *[]types.Connection:
 		for i := range *v {
-			(*v)[i].Target = ""
+			drop(&(*v)[i])
 		}
 	case *types.ConnectionStatus:
 		if v.Connection != nil {
-			v.Connection.Target = ""
+			drop(v.Connection)
 		}
 	}
 }

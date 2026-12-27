@@ -328,7 +328,8 @@ func populatedManifest() config.PluginMeta {
 		}},
 		Exports: &config.ExportsSpec{Connections: &config.ConnectionExport{
 			Operations: []string{"get"}, ResourceTypes: []string{"widgets/*"},
-			Grants: []config.RequirementGrant{{Operations: []string{"catalog"}, ResourceTypes: []string{"parts/*"}}},
+			Grants:  []config.RequirementGrant{{Operations: []string{"catalog"}, ResourceTypes: []string{"parts/*"}}},
+			Actions: []string{"restart"},
 		}},
 		Requires: &config.RequiresSpec{Connections: []config.ConnectionRequirement{{
 			Plugin: "acme-gadgets", Operations: []string{"get"}, ResourceTypes: []string{"gadgets/*"}, Optional: true,
