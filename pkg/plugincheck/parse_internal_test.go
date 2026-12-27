@@ -151,7 +151,7 @@ func TestEveryRuleHasAHint(t *testing.T) {
 		rules = append(rules, rule.ID)
 	}
 	for _, rule := range rules {
-		require.NotEmpty(t, hints[rule], rule)
+		require.NotEmpty(t, hintOf(rule), rule)
 	}
 }
 

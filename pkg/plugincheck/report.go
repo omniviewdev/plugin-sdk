@@ -63,7 +63,7 @@ const (
 	RuleNoBackend       = "publish.no-backend"
 )
 
-// hints says, for every rule that a finding of this package can carry, what to do about it.
+// hints says, for every rule of this package and of the K table, what to do about its finding. hintOf knows the rest.
 //
 //nolint:gochecknoglobals // A table.
 var hints = map[string]string{
@@ -102,11 +102,21 @@ var hints = map[string]string{
 	"K010":          "Correct the data file named.",
 	"K011":          "Correct the type error named.",
 	"K012":          "Correct what the probe names.",
+}
 
-	contract.RuleFactsInvalid:       "Pack again with ov plugin pack.",
-	contract.RuleIndexInvalid:       "The app's contract index in ui/node_modules cannot be read: run pnpm install again.",
-	contract.RuleDetailUnverifiable: "This item could not be compared with the app.",
-	contract.RuleTruncated:          "Correct what is listed and run the check again.",
+// hintOf is what to do about a finding of the rule.
+func hintOf(rule string) string {
+	switch rule {
+	case contract.RuleFactsInvalid:
+		return "Pack again with ov plugin pack."
+	case contract.RuleIndexInvalid:
+		return "The app's contract index in ui/node_modules cannot be read: run pnpm install again."
+	case contract.RuleDetailUnverifiable:
+		return "This item could not be compared with the app."
+	case contract.RuleTruncated:
+		return "Correct what is listed and run the check again."
+	}
+	return hints[rule]
 }
 
 // Report is the result of a check: omniview.check-report/v1.
@@ -202,7 +212,7 @@ const (
 func finding(stage, rule string, severity contract.Severity, file string, line int, message string) contract.Finding {
 	return contract.Finding{
 		Stage: stage, Rule: rule, Severity: severity, File: oneLine(file), Line: line, Message: clean(message),
-		Hint: hints[rule],
+		Hint: hintOf(rule),
 	}
 }
 

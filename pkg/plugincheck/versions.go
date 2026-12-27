@@ -24,10 +24,8 @@ var omniviewPackages = []string{"@omniviewdev/kit", "@omniviewdev/runtime", "@om
 
 // packageJSON is what a check reads of ui/package.json.
 type packageJSON struct {
-	Version         string            `json:"version"`
-	Scripts         map[string]string `json:"scripts"`
-	Dependencies    map[string]string `json:"dependencies"`
-	DevDependencies map[string]string `json:"devDependencies"`
+	Version string            `json:"version"`
+	Scripts map[string]string `json:"scripts"`
 }
 
 // uiPackage reads ui/package.json; absent is nil with no finding.
@@ -47,6 +45,36 @@ func (c *checker) uiPackage(stage string) (*packageJSON, []byte) {
 	return &found, data
 }
 
+// omniviewVersions are the versions that package.json has the plugin built with, and the first package that has another
+// than one before it. A peer range says what a package works with, not what is used, so it is not looked at.
+func omniviewVersions(data []byte) ([]string, string) {
+	var groups map[string]json.RawMessage
+	// The file was read as JSON already; a group that is no list of names is pnpm's to refuse.
+	_ = json.Unmarshal(data, &groups)
+	var used []map[string]string
+	for _, name := range []string{"dependencies", "devDependencies"} {
+		var group map[string]string
+		if json.Unmarshal(groups[name], &group) == nil {
+			used = append(used, group)
+		}
+	}
+	var versions []string
+	differing := ""
+	for _, name := range omniviewPackages {
+		for _, group := range used {
+			version, ok := group[name]
+			if !ok {
+				continue
+			}
+			if len(versions) > 0 && !slices.Contains(versions, version) && differing == "" {
+				differing = name
+			}
+			versions = append(versions, version)
+		}
+	}
+	return versions, differing
+}
+
 // lineOf is the first line of data that holds text, or 0.
 func lineOf(data []byte, text string) int {
 	i := strings.Index(string(data), text)
@@ -63,22 +91,7 @@ func (c *checker) checkVersions() outcome {
 	if manifest == nil {
 		return ran
 	}
-	var versions []string
-	differing := ""
-	// A peer range says what a package works with; what is used is in the other two.
-	groups := []map[string]string{manifest.Dependencies, manifest.DevDependencies}
-	for _, name := range omniviewPackages {
-		for _, group := range groups {
-			version, ok := group[name]
-			if !ok {
-				continue
-			}
-			if len(versions) > 0 && !slices.Contains(versions, version) && differing == "" {
-				differing = name
-			}
-			versions = append(versions, version)
-		}
-	}
+	versions, differing := omniviewVersions(data)
 	if differing != "" {
 		slices.Sort(versions)
 		c.fail(StageVersions, RuleUIVersions, "ui/package.json", lineOf(data, `"`+differing+`"`),
