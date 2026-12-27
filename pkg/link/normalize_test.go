@@ -22,6 +22,13 @@ type row struct {
 	in, want string
 }
 
+const (
+	cephFSIDA = "0123abcd-0123-4abc-8def-0123456789ab"
+	cephFSIDB = "fedcba98-7654-4321-8def-0123456789ab"
+	nilUUID   = "00000000-0000-0000-0000-000000000000"
+	maxUUID   = "ffffffff-ffff-ffff-ffff-ffffffffffff"
+)
+
 func spkiRaw() []byte {
 	raw := make([]byte, 32)
 	for i := range raw {
@@ -127,6 +134,58 @@ func normalizerRows() map[string][]row {
 			{"0123abcd01234abc8def0123456789ab", "0123abcd-0123-4abc-8def-0123456789ab"},
 			{"0123abcd_0123-4abc-8def-0123456789ab", ""}, {"0123abcd-0123-4abc-8def-0123456789a", ""},
 			{"0123abcd-0123-4abc-8def-0123456789zz", ""},
+		},
+		link.KindCephFSID: {
+			{"0123abcd-0123-4abc-8def-0123456789ab", "0123abcd-0123-4abc-8def-0123456789ab"},
+			{" 0123ABCD-0123-4ABC-8DEF-0123456789AB\n", "0123abcd-0123-4abc-8def-0123456789ab"},
+			{"0123abcd01234abc8def0123456789ab", "0123abcd-0123-4abc-8def-0123456789ab"},
+			{"0123abcd-0123-4abc-8def-0123456789a", ""}, {"0123abcd-0123-4abc-8def-0123456789zz", ""},
+			{"0123abcd-0123-4abc-8def-0123456789ab/pve1", ""}, {"", ""}, {"rbd", ""},
+			{nilUUID, ""}, {strings.ToUpper(maxUUID), ""}, {strings.ReplaceAll(nilUUID, "-", ""), ""},
+		},
+		link.KindCephHost: {
+			{cephFSIDA + "/pve1", cephFSIDA + "/pve1"},
+			{" " + cephFSIDA + "/pve1", ""}, {cephFSIDA + "/pve1\n", ""}, {cephFSIDA + " /pve1", ""},
+			{strings.ToUpper(cephFSIDA) + "/PVE-Node-1", cephFSIDA + "/pve-node-1"},
+			{strings.ReplaceAll(cephFSIDA, "-", "") + "/n1", cephFSIDA + "/n1"},
+			{cephFSIDA + "/" + strings.Repeat("a", 63), cephFSIDA + "/" + strings.Repeat("a", 63)},
+			{cephFSIDA + "/" + strings.Repeat("a", 64), ""},
+			{cephFSIDA + "/pve1.example.com", ""}, {cephFSIDA + "/pve1.", ""}, {cephFSIDA + "/-pve1", ""},
+			{cephFSIDA + "/pve1-", ""}, {cephFSIDA + "/pve_1", ""}, {cephFSIDA + "/pve 1", ""}, {cephFSIDA + "/", ""},
+			{cephFSIDA + "/pve1/extra", ""}, {cephFSIDA, ""}, {"pve1", ""}, {"/pve1", ""},
+			{nilUUID + "/pve1", ""}, {maxUUID + "/pve1", ""}, {"not-a-uuid/pve1", ""}, {cephFSIDA + "x/pve1", ""},
+		},
+		link.KindCephPool: {
+			{cephFSIDA + "/rbd", cephFSIDA + "/rbd"},
+			{" " + cephFSIDA + "/rbd", ""}, {cephFSIDA + "/rbd\n", ""}, {cephFSIDA + "\t/rbd", ""},
+			{strings.ToUpper(cephFSIDA) + "/RBD", cephFSIDA + "/RBD"}, {cephFSIDA + "/.mgr", cephFSIDA + "/.mgr"},
+			{cephFSIDA + "/vm_pool-1.data", cephFSIDA + "/vm_pool-1.data"},
+			{cephFSIDA + "/b\u00fccher", cephFSIDA + "/b\u00fccher"}, {cephFSIDA + "/rbd\u00a0", ""},
+			{cephFSIDA + "/\u3000rbd", ""}, {nilUUID + "/rbd", ""}, {maxUUID + "/rbd", ""},
+			{cephFSIDA + "/", ""}, {cephFSIDA, ""}, {"rbd", ""}, {"/rbd", ""}, {cephFSIDA + "/rbd/ns", ""},
+			{cephFSIDA + "//rbd", ""}, {cephFSIDA + "/rbd@snap", ""}, {cephFSIDA + "/r\x00bd", ""},
+			{cephFSIDA + "/r\tbd", ""}, {cephFSIDA + "/\xff", ""}, {"nope/rbd", ""},
+		},
+		link.KindCephRBDImage: {
+			{cephFSIDA + "/rbd/vm-100-disk-0", cephFSIDA + "/rbd/vm-100-disk-0"},
+			{" " + cephFSIDA + "/rbd/vm-100-disk-0", ""}, {cephFSIDA + "/rbd/vm-100-disk-0\n", ""},
+			{cephFSIDA + "\n/rbd/vm-100-disk-0", ""},
+			// A linked clone is the volume "base-9000-disk-0/vm-101-disk-0" of Proxmox: the image is the part after the
+			// last "/". The 4-part form names a namespace "base-9000-disk-0", another image.
+			{cephFSIDA + "/rbd/vm-101-disk-0", cephFSIDA + "/rbd/vm-101-disk-0"},
+			{cephFSIDA + "/rbd/base-9000-disk-0/vm-101-disk-0", cephFSIDA + "/rbd/base-9000-disk-0/vm-101-disk-0"},
+			{strings.ToUpper(cephFSIDA) + "/Rbd/VM-1", cephFSIDA + "/Rbd/VM-1"},
+			{cephFSIDA + "/rbd/tenant1/vm-100-disk-0", cephFSIDA + "/rbd/tenant1/vm-100-disk-0"},
+			{cephFSIDA + "/.mgr/a b", cephFSIDA + "/.mgr/a b"},
+			{cephFSIDA + "/rbd", ""}, {cephFSIDA, ""}, {"rbd/vm-100-disk-0", ""}, {cephFSIDA + "/rbd/", ""},
+			{cephFSIDA + "//vm-1", ""}, {cephFSIDA + "/rbd//vm-1", ""}, {cephFSIDA + "/rbd/ns/", ""},
+			{cephFSIDA + "/rbd/a/b/c", ""}, {cephFSIDA + "/rbd/vm-1@snap", ""}, {cephFSIDA + "/rbd@x/vm-1", ""},
+			{cephFSIDA + "/rbd/ns@x/vm-1", ""}, {cephFSIDA + "/rbd/vm\n1", ""}, {cephFSIDA + "/rbd/ vm-1", ""},
+			{cephFSIDA + "/rbd/vm-1 ", ""}, {cephFSIDA + "/rbd/vm-1 /x", ""}, {cephFSIDA + "/rbd/ns /vm-1", ""},
+			{cephFSIDA + "/rbd /vm-1", ""}, {cephFSIDA + "/ rbd/vm-1", ""}, {cephFSIDA + "/rbd/vm-1\u00a0", ""},
+			{cephFSIDA + "/rbd/vm-1\u0085", ""}, {cephFSIDA + "/rbd/vm-1\u2003", ""}, {cephFSIDA + "/rbd/vm-1\u3000", ""},
+			{cephFSIDA + "/rbd/\u00a0vm-1", ""}, {cephFSIDA + "/rbd/a\u200bb", cephFSIDA + "/rbd/a\u200bb"},
+			{nilUUID + "/rbd/vm-1", ""}, {maxUUID + "/rbd/vm-1", ""},
 		},
 		link.KindDNSName: {
 			{
@@ -438,6 +497,44 @@ func TestNoKindIsTheKindOfALogGroup(t *testing.T) {
 		assert.NotContains(t, kind.Name, "logs", "an exclusive kind of a name joins the groups of two accounts")
 	}
 	assert.Empty(t, link.ParseIdentifier("/aws/eks/prod/cluster"), "a log group is held and referred to by its ARN")
+}
+
+// Every Ceph kind but the cluster's holds the fsid, so a name that two clusters share, "rbd" or "pve1", is two values.
+func TestEqualNamesOfTwoCephClustersAreTwoValues(t *testing.T) {
+	for kind, tail := range map[string]string{
+		link.KindCephHost: "pve1", link.KindCephPool: "rbd", link.KindCephRBDImage: "rbd/vm-100-disk-0",
+	} {
+		k, ok := link.Core().Lookup(kind)
+		require.True(t, ok, kind)
+		a, okA := k.Normalize(cephFSIDA + "/" + tail)
+		b, okB := k.Normalize(cephFSIDB + "/" + tail)
+		require.True(t, okA && okB, kind)
+		assert.NotEqual(t, a, b, kind)
+		same, _ := k.Normalize(strings.ToUpper(cephFSIDA) + "/" + tail)
+		assert.Equal(t, a, same, "one cluster written two ways is one value: %s", kind)
+		_, bare := k.Normalize(tail)
+		assert.False(t, bare, "a name with no fsid is no key: %s", kind)
+	}
+}
+
+// A pool and an image are told apart by their parts: a pool "a/b" is refused, and the 3-part and 4-part images differ
+// in their last name and in their namespace, so a namespace is never read as part of a name or the other way.
+func TestCephPartsAreUnambiguous(t *testing.T) {
+	image, _ := link.Core().Lookup(link.KindCephRBDImage)
+	pool, _ := link.Core().Lookup(link.KindCephPool)
+	_, ok := pool.Normalize(cephFSIDA + "/a/b")
+	assert.False(t, ok)
+	withNS, okNS := image.Normalize(cephFSIDA + "/a/b/c")
+	without, okPlain := image.Normalize(cephFSIDA + "/a/b")
+	require.True(t, okNS)
+	require.True(t, okPlain)
+	assert.NotEqual(t, withNS, without)
+	// "a/b" as one name is no image: the pool "a" with the image "b" and the pool "a" with the namespace "b" differ.
+	other, okOther := image.Normalize(cephFSIDA + "/a/b/c")
+	require.True(t, okOther)
+	assert.Equal(t, cephFSIDA+"/a/b/c", other)
+	_, ok = image.Normalize(cephFSIDA + "/a/b/c/d")
+	assert.False(t, ok, "no more than pool, namespace and name")
 }
 
 func FuzzNormalize(f *testing.F) {

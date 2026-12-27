@@ -89,3 +89,16 @@ func TestAMiddleReaderPassesOnWhatItWasSent(t *testing.T) {
 		assert.Equal(t, tc.said, said, name)
 	}
 }
+
+// The Ceph kinds came after the frozen list, so a reader that does not name them, one from before them or one that
+// names only the Git kinds, is sent none of their keys, and a reader that names them is sent all.
+func TestTheCephKindsAreLeftOutForAReaderThatDoesNotNameThem(t *testing.T) {
+	ceph := []string{"ceph.fsid", "ceph.host", "ceph.pool", "ceph.rbd.image"}
+	for _, kind := range ceph {
+		assert.Contains(t, laterLinkKinds, kind)
+		assert.NotContains(t, baselineLinkKinds, kind)
+		assert.False(t, linkKinds{every: false, later: ""}.reads(kind), kind)
+		assert.False(t, linkKinds{every: false, later: "git.commit,git.repository"}.reads(kind), kind)
+		assert.True(t, linkKinds{every: false, later: strings.Join(laterLinkKinds, ",")}.reads(kind), kind)
+	}
+}

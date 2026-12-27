@@ -37,7 +37,7 @@ func TestDeclarationsOfAnIngressAreValid(t *testing.T) {
 
 func TestACoreKindIsDeclaredOnceAndNeverSensitive(t *testing.T) {
 	kinds := link.Core().Kinds()
-	require.Len(t, kinds, 18)
+	require.Len(t, kinds, 22)
 	names := make([]string, len(kinds))
 	for i, kind := range kinds {
 		names[i] = kind.Name
@@ -48,7 +48,7 @@ func TestACoreKindIsDeclaredOnceAndNeverSensitive(t *testing.T) {
 	assert.IsIncreasing(t, names, "the table is in the order of the names, which Lookup depends on")
 	exclusive := []string{
 		link.KindAWSARN, link.KindAWSAccount, link.KindAWSEC2Instance, link.KindAWSELBDNS, link.KindK8sCluster,
-		link.KindAWSVPCID,
+		link.KindAWSVPCID, link.KindCephFSID, link.KindCephHost, link.KindCephPool, link.KindCephRBDImage,
 	}
 	for _, name := range exclusive {
 		kind, _ := link.Core().Lookup(name)
