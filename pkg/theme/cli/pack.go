@@ -12,6 +12,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/omniviewdev/plugin-sdk/internal/cliexit"
+	"github.com/omniviewdev/plugin-sdk/internal/scaffold"
 )
 
 type archiveMember struct {
@@ -75,7 +76,7 @@ func writeArchive(path string, members []archiveMember) error {
 		err = archiveTo(file, members)
 	}
 	if archiveErr := errors.Join(err, file.Close()); archiveErr != nil {
-		removeOwned(root, name, info)
+		scaffold.RemoveIfSame(root, name, info)
 		return archiveErr
 	}
 	return nil

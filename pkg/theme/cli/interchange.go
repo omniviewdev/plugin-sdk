@@ -15,6 +15,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/omniviewdev/plugin-sdk/internal/cliexit"
+	"github.com/omniviewdev/plugin-sdk/internal/scaffold"
 	"github.com/omniviewdev/plugin-sdk/pkg/theme"
 )
 
@@ -240,7 +241,7 @@ func writeInterchangeOutput(cmd *cobra.Command, path string, data []byte) error 
 		_, err = file.Write(data)
 	}
 	if outputErr := errors.Join(err, file.Close()); outputErr != nil {
-		removeOwned(root, name, info)
+		scaffold.RemoveIfSame(root, name, info)
 		return cliexit.Fail(cliexit.StatusFailure, "theme_output", outputErr.Error())
 	}
 	return nil

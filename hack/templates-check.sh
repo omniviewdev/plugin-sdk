@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Proves templates/ui as an author gets it: copied into an empty folder, installed from npm, type-checked, tested and
-# built. Needs Node, pnpm and the npm registry. The SDK tree is not written to.
+# Proves `ov plugin new` and templates/ui as an author gets them: ov is built from this tree, and a new plugin is made
+# in an empty folder, installed from npm, type-checked, tested, built, packed and verified. Needs Go, Node, pnpm and
+# the npm registry. The SDK tree is not written to.
 #
 #   bash hack/templates-check.sh
 set -euo pipefail
@@ -9,12 +10,14 @@ root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-# A tree that was built in place for development holds these; an author's copy does not.
-tar -C "$root/templates/ui" --exclude node_modules --exclude dist -cf - plugin.yaml ui | tar -C "$work" -xf -
-cd "$work/ui"
+(cd "$root" && GOWORK=off go build -o "$work/ov" ./cmd/ov)
+cd "$work"
 
-# No lockfile yet: this first install writes the author's.
-pnpm install --no-frozen-lockfile
+# The id is the name of a package that the app shares, and the name has to be quoted in YAML and in TypeScript: a new
+# plugin of neither may break.
+./ov plugin new react --name "Ann's \"notes\": React"
+cd react/ui
+
 pnpm run typecheck
 pnpm run test
 pnpm run build
@@ -26,4 +29,8 @@ for file in assets/entry.js assets/extensions.v2.json assets/views.js ui-facts.j
 	}
 done
 
-echo "templates-check: templates/ui installs, type-checks, tests and builds"
+cd ..
+../ov plugin pack --version 0.1.0
+../ov plugin verify dist/react.tar.gz
+
+echo "templates-check: ov plugin new makes a plugin that installs, type-checks, tests, builds and packs"

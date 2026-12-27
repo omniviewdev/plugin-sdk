@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/omniviewdev/plugin-sdk/internal/childproc"
 	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 )
 
@@ -44,24 +45,12 @@ func (c *capped) Write(p []byte) (int, error) {
 	return c.held.Write(p)
 }
 
-// lastBytes keeps the last limit bytes written to it.
-type lastBytes struct {
-	held  []byte
-	limit int
-}
-
-func (l *lastBytes) Write(p []byte) (int, error) {
-	l.held = append(l.held, p[max(0, len(p)-l.limit):]...)
-	l.held = l.held[max(0, len(l.held)-l.limit):]
-	return len(p), nil
-}
-
 // said is the end of what the binary wrote to standard error, quoted so that it cannot drive a terminal.
-func (l *lastBytes) said() string {
-	if len(l.held) == 0 {
+func said(stderr *childproc.Tail) string {
+	if len(stderr.Bytes()) == 0 {
 		return ""
 	}
-	return "; standard error ends " + strconv.QuoteToASCII(string(l.held))
+	return "; standard error ends " + strconv.QuoteToASCII(string(stderr.Bytes()))
 }
 
 // runDescribe runs a binary in describe mode and gives its standard output. The binary gets none of the author's
@@ -94,10 +83,10 @@ func describeIn(ctx context.Context, home, binary string, deadline time.Duration
 	}
 	stdout := &capped{limit: contract.MaxDescribeBytes, stop: cancel}
 	cmd.Stdout = stdout
-	stderr := &lastBytes{held: nil, limit: stderrTail}
+	stderr := &childproc.Tail{Limit: stderrTail}
 	cmd.Stderr = stderr
 	cmd.WaitDelay = pipeDeadline
-	err := runIsolated(cmd)
+	err := childproc.Run(cmd)
 	switch {
 	case stdout.exceeded:
 		return nil, errors.New("pack: the binary wrote more than a description holds")
@@ -106,21 +95,7 @@ func describeIn(ctx context.Context, home, binary string, deadline time.Duration
 	case errors.Is(err, exec.ErrWaitDelay):
 		return nil, errors.New("pack: the binary left its output open")
 	case err != nil:
-		return nil, fmt.Errorf("pack: the binary could not describe itself: %w%s", err, stderr.said())
+		return nil, fmt.Errorf("pack: the binary could not describe itself: %w%s", err, said(stderr))
 	}
 	return stdout.held.Bytes(), nil
-}
-
-// runIsolated is cmd.Run with the process isolated, and whatever it started killed once it has ended.
-func runIsolated(cmd *exec.Cmd) error {
-	started, kill := isolate(cmd)
-	defer kill()
-	if err := cmd.Start(); err != nil {
-		return err
-	}
-	if err := started(); err != nil {
-		kill()
-		return errors.Join(err, cmd.Process.Kill(), cmd.Wait())
-	}
-	return cmd.Wait()
 }

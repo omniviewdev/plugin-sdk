@@ -30,7 +30,7 @@ func runEval(t *testing.T, h hooks, dir string) (int, string, string) {
 	return status, out.String(), diagnostics.String()
 }
 
-func scaffold(t *testing.T) string {
+func newWidgets(t *testing.T) string {
 	t.Helper()
 	work := t.TempDir()
 	t.Chdir(work)
@@ -47,7 +47,7 @@ func scaffold(t *testing.T) string {
 // A failed write removes what the run created and nothing else: not the run folder that another creator
 // put at a name, not the results of an earlier run.
 func TestEvalRollbackKeepsWhatItDidNotCreate(t *testing.T) {
-	dir := scaffold(t)
+	dir := newWidgets(t)
 	earlier := filepath.Join(dir, ".ov", "agent-evals", "inspect_resource", "earlier")
 	require.NoError(t, os.MkdirAll(earlier, 0o750))
 	require.NoError(t, os.WriteFile(filepath.Join(earlier, "grading.json"), []byte("{}\n"), 0o600))
@@ -80,7 +80,7 @@ func TestEvalRollbackKeepsWhatItDidNotCreate(t *testing.T) {
 
 // The results of the run go into the run folder this run made, and the run folder is not one it found.
 func TestEvalRefusesARunFolderAnotherCreatorMade(t *testing.T) {
-	dir := scaffold(t)
+	dir := newWidgets(t)
 	status, _, diagnostics := runEval(t, hooks{beforeCreate: func(root *os.Root, name string) {
 		if strings.HasSuffix(name, "/r1") {
 			require.NoError(t, root.Mkdir(name, 0o750))

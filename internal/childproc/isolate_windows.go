@@ -1,6 +1,6 @@
 //go:build windows
 
-package pack
+package childproc
 
 import (
 	"errors"
@@ -12,9 +12,9 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// isolate puts the command in a job that kills all of its processes when it is closed. The process starts suspended, so
+// Isolate puts the command in a job that kills all of its processes when it is closed. The process starts suspended, so
 // that nothing it starts is outside the job: the first function puts it in and lets it run, the second closes the job.
-func isolate(cmd *exec.Cmd) (func() error, func()) {
+func Isolate(cmd *exec.Cmd) (func() error, func()) {
 	job, failed := killOnClose()
 	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_SUSPENDED}
 	closed := false
@@ -38,11 +38,11 @@ func isolate(cmd *exec.Cmd) (func() error, func()) {
 		pid := uint32(cmd.Process.Pid) //nolint:gosec // A process id is not negative.
 		process, err := windows.OpenProcess(windows.PROCESS_SET_QUOTA|windows.PROCESS_TERMINATE, false, pid)
 		if err != nil {
-			return fmt.Errorf("pack: the process of the binary cannot be opened: %w", err)
+			return fmt.Errorf("childproc: the process of the program cannot be opened: %w", err)
 		}
 		err = windows.AssignProcessToJobObject(job, process)
 		if err = errors.Join(err, windows.CloseHandle(process)); err != nil {
-			return fmt.Errorf("pack: the binary cannot be put in a job: %w", err)
+			return fmt.Errorf("childproc: the program cannot be put in a job: %w", err)
 		}
 		return resume(pid)
 	}
@@ -53,13 +53,13 @@ func isolate(cmd *exec.Cmd) (func() error, func()) {
 func killOnClose() (windows.Handle, error) {
 	job, err := windows.CreateJobObject(nil, nil)
 	if err != nil {
-		return 0, fmt.Errorf("pack: no job can be made for the binary: %w", err)
+		return 0, fmt.Errorf("childproc: no job can be made for the program: %w", err)
 	}
 	limits := windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION{}
 	limits.BasicLimitInformation.LimitFlags = windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
 	if _, err = windows.SetInformationJobObject(job, windows.JobObjectExtendedLimitInformation,
 		uintptr(unsafe.Pointer(&limits)), uint32(unsafe.Sizeof(limits))); err != nil {
-		return 0, errors.Join(fmt.Errorf("pack: the job of the binary cannot be limited: %w", err),
+		return 0, errors.Join(fmt.Errorf("childproc: the job of the program cannot be limited: %w", err),
 			windows.CloseHandle(job))
 	}
 	return job, nil
@@ -69,7 +69,7 @@ func killOnClose() (windows.Handle, error) {
 func resume(pid uint32) (err error) {
 	snapshot, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPTHREAD, 0)
 	if err != nil {
-		return fmt.Errorf("pack: the threads of the binary cannot be listed: %w", err)
+		return fmt.Errorf("childproc: the threads of the program cannot be listed: %w", err)
 	}
 	defer func() { err = errors.Join(err, windows.CloseHandle(snapshot)) }()
 	entry := windows.ThreadEntry32{Size: uint32(unsafe.Sizeof(windows.ThreadEntry32{}))}
@@ -84,7 +84,7 @@ func resume(pid uint32) (err error) {
 		resumed = true
 	}
 	if !resumed {
-		return errors.New("pack: the binary has no thread to resume")
+		return errors.New("childproc: the program has no thread to resume")
 	}
 	return nil
 }
@@ -92,11 +92,11 @@ func resume(pid uint32) (err error) {
 func resumeThread(id uint32) error {
 	thread, err := windows.OpenThread(windows.THREAD_SUSPEND_RESUME, false, id)
 	if err != nil {
-		return fmt.Errorf("pack: a thread of the binary cannot be opened: %w", err)
+		return fmt.Errorf("childproc: a thread of the program cannot be opened: %w", err)
 	}
 	_, err = windows.ResumeThread(thread)
 	if err = errors.Join(err, windows.CloseHandle(thread)); err != nil {
-		return fmt.Errorf("pack: the binary cannot be resumed: %w", err)
+		return fmt.Errorf("childproc: the program cannot be resumed: %w", err)
 	}
 	return nil
 }
