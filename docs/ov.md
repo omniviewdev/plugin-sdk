@@ -76,7 +76,7 @@ ov plugin check --app nightly                # a tag of @omniviewdev/runtime
 ov plugin verify dist/notes.tar.gz --app 0.37.0   # an archive; one app
 ```
 
-The contract of an app build is in its `@omniviewdev/runtime` package. `ov` gets it with `npm pack`, so npm's own settings (registry, proxy) apply. A version is fetched once and kept in your cache folder (`omniview/ov/apps`); a tag is asked for each time.
+The contract of an app build is in its `@omniviewdev/runtime` package. `ov` gets it with `npm pack`, so npm's own settings (registry, proxy) apply. A version is fetched once and kept in your cache folder (`omniview/ov/apps`); a tag is asked for each time, and when the registry is not reached nothing is known of it. A package whose contract calls itself by another version is refused.
 
 - A build refuses a plugin whose `min_ide_version` is newer than what it compares itself as: that is the error `app.too-old`.
 - With `--app`, an app that nothing is known of (not published, no network, no npm, a release up to 0.36.0, which carries no contract) is never a pass: the exit status is 5.
@@ -104,7 +104,6 @@ It writes `dist/<id>-<os>_<arch>.tar.gz` for each binary, or `dist/<id>.tar.gz` 
 | `--ui`, `--out` | The built UI (`<dir>/ui/dist`) and the folder for the archives (`<dir>/dist`). |
 | `--version`, `--id` | Stamp a version or another id into the packed files. Build the binary and the UI with that id. |
 | `--host`, `--host-sdk` | Check against a host: its contract index folder and the `plugin-sdk` module folder it pins. Both or neither. |
-| `--app` | In place of those two: a version of `@omniviewdev/runtime` or a tag of it. See [Which app](#which-app). |
 | `--facts-only` | Write `<out>/contract.json` and no archive. |
 | `--source-maps` | Pack source maps. Without it `pack` refuses a `*.map` file and a script or stylesheet with an inline `data:` map: anyone can download an archive, and a map holds your source. It does not look further: a map named `.json` or `.txt`, or inline in an `.html` file, is still packed. |
 
@@ -134,7 +133,7 @@ ov plugin verify dist/example-linux_amd64.tar.gz
 ov plugin verify dist/example-linux_amd64.tar.gz --host <contractindex> --host-sdk <plugin-sdk module> --format json
 ```
 
-`verify` reads the archive, or the folder of an unpacked one, once. It extracts nothing and executes nothing, so it can be run on an archive from anywhere. It checks the manifest, the theme, visual, check and agent files by the rules that a host has for an install, that the binary and `assets/` that the capabilities need are there, and that `contract.json` says what the archive holds: the plugin's id and version, the digest of the manifest and of the binary, and the SDK the binary was built with. With `--host` and `--host-sdk` (both or neither) it also checks that the host offers what the plugin uses. With `--app` the two come from that build's package. Without either, the surfaces are not judged and the verdict is `unverified`.
+`verify` reads the archive, or the folder of an unpacked one, once. It extracts nothing and executes nothing, so it can be run on an archive from anywhere. It checks the manifest, the theme, visual, check and agent files by the rules that a host has for an install, that the binary and `assets/` that the capabilities need are there, and that `contract.json` says what the archive holds: the plugin's id and version, the digest of the manifest and of the binary, and the SDK the binary was built with. With `--host` and `--host-sdk` (both or neither) it also checks that the host offers what the plugin uses. `--app <version or tag>` takes the two from that build's package instead (see [Which app](#which-app); `pack` has no such flag). Without either, the surfaces are not judged and the verdict is `unverified`.
 
 The exit status is 1 when the verdict is `fail` or the archive is not one that can be read, and 0 for `pass` and `unverified`. `--format json` prints an [`omniview.verify-report/v1`](../schema/contract/verify-report/v1.json) report.
 

@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -123,6 +124,7 @@ func npm(t *testing.T) registry {
 	r := registry{dir: t.TempDir(), cache: t.TempDir()}
 	r.log = filepath.Join(r.dir, "ran")
 	fake(t, "npm", `echo "$*" >> `+r.log+`
+[ -f package.json ] || { echo 'npm would look for a project above' >&2; exit 1; }
 spec=${2#@omniviewdev/runtime@}
 held=`+r.dir+`/$spec.tgz
 if [ -f $held ]; then cp $held ./omniviewdev-runtime-$spec.tgz
@@ -350,11 +352,15 @@ func TestTwoRunsFillTheCacheAtOnce(t *testing.T) {
 
 func TestWhatIsNoVersionAndNoTagIsRefused(t *testing.T) {
 	for _, spec := range []string{
+		// npm reads these as ranges, and gives the newest that matches.
+		"x", "X", "x.x", "v1", "v0.37", "v1.x",
 		"", "file:../x", "https://example.com/x.tgz", "../x", "a b", "x@1", "1.0.0+build", "-h", "^1.0.0", "a;b",
 	} {
 		require.Error(t, plugincheck.CheckAppSpec(spec), "%q", spec)
 	}
-	for _, spec := range []string{"0.37.0", "0.36.1-feature-ui-next.1627.1", "nightly", "feature-ui-next", "latest"} {
+	for _, spec := range []string{
+		"0.37.0", "0.36.1-feature-ui-next.1627.1", "nightly", "feature-ui-next", "latest", "vnext", "xyz",
+	} {
 		require.NoError(t, plugincheck.CheckAppSpec(spec), "%q", spec)
 	}
 	_, err := plugincheck.Run(context.Background(), plugincheck.Options{Dir: ".", Apps: []string{"../x"}})
@@ -429,4 +435,101 @@ func TestAMinIDEVersionIsNotedBesideTheInstalledRuntime(t *testing.T) {
 	require.Equal(t, []string{line}, said(report))
 	require.Contains(t, stage(t, report, plugincheck.StageContract).Reason, "older than min_ide_version 9.0.0")
 	require.Empty(t, r.runs(t))
+}
+
+// Only the files of a contract are written: a package cannot choose what else lands on the disk, or what an error
+// message says of it.
+func TestOnlyTheFilesOfAContractAreUnpacked(t *testing.T) {
+	r := npm(t)
+	members := build(t, "0.37.0", "0.37.0")
+	for _, name := range []string{
+		"snapshots/\x1b]0;owned\x07.json", "snapshots/" + strings.Repeat("a", 300) + ".json",
+		strings.Repeat("d/", 40) + "x.json", "snapshots/deeper/x.json", "notes.txt",
+	} {
+		members = append(members, member{name: "package/dist/contract/" + name, body: "{}"})
+	}
+	members = append(members, member{name: "package/dist/contract/snapshots/host__kit@0.json", body: "{}"})
+	r.publish(t, "0.37.0", tarball(t, members))
+	report := against(t, r, write(t, files()), "0.37.0")
+	require.Equal(t, contract.VerifyPass, report.Verdict, report.Stages)
+	require.ElementsMatch(t, []string{
+		"apps/0.37.0/index.json", "apps/0.37.0/app.json", "apps/0.37.0/snapshots/host__kit@0.json",
+		"apps/0.37.0/sdk/pkg/contract/index.json",
+	}, r.held(t))
+}
+
+// A row that cannot be believed makes the whole app unknown: it is not kept, and the check could not be done.
+func TestAnAppWithARowThatCannotBeBelievedIsNotKnown(t *testing.T) {
+	r := npm(t)
+	members := build(t, "0.37.0", "0.37.0")
+	bad := `{"format":"omniview.contract-index/v1","build":{"owner":"host","version":"0.37.0"},"surfaces":[` +
+		`{"id":"nonsense","native":"x","revision":0,"kind":["ts"],"direction":"provided","items":[]}]}`
+	r.publish(t, "0.37.0", tarball(t, changed(members, "package/dist/contract/index.json", bad)))
+	report := against(t, r, write(t, files()), "0.37.0")
+	require.True(t, report.Incomplete(), report.Findings)
+	require.Contains(t, stage(t, report, plugincheck.StageContract).Reason, "cannot be read")
+	require.Empty(t, r.held(t))
+}
+
+func TestACacheFolderWithABracketInItsNameWorks(t *testing.T) {
+	r := npm(t)
+	r.publish(t, "0.37.0", tarball(t, build(t, "0.37.0", "0.37.0")))
+	r.cache = filepath.Join(r.cache, "a[b")
+	require.Equal(t, contract.VerifyPass, against(t, r, write(t, files()), "0.37.0").Verdict)
+}
+
+// A run that was killed leaves its work folder; a later one removes it once it is a day old.
+func TestWhatAKilledRunLeftIsRemovedAfterADay(t *testing.T) {
+	r := npm(t)
+	r.publish(t, "0.37.0", tarball(t, build(t, "0.37.0", "0.37.0")))
+	old, fresh := filepath.Join(r.cache, "apps", ".tmp-old"), filepath.Join(r.cache, "apps", ".tmp-fresh")
+	require.NoError(t, os.MkdirAll(old, 0o700))
+	require.NoError(t, os.MkdirAll(fresh, 0o700))
+	before := time.Now().Add(-25 * time.Hour)
+	require.NoError(t, os.Chtimes(old, before, before))
+	against(t, r, write(t, files()), "0.37.0")
+	require.NoDirExists(t, old)
+	require.DirExists(t, fresh)
+}
+
+// npm answers from its own cache when the registry cannot be reached, with what was there before. Each fetch has a
+// cache of its own, so that what is not reached is not known.
+func TestEachFetchHasAnNPMCacheOfItsOwn(t *testing.T) {
+	r := npm(t)
+	r.publish(t, "nightly", tarball(t, build(t, "0.0.0-nightly.1", "0.37.0")))
+	against(t, r, write(t, files()), "nightly")
+	require.Contains(t, r.runs(t)[0], "--cache=../npm-cache")
+}
+
+// A package whose build calls itself by another version than the package is not the build that was asked for.
+func TestAPackageThatHoldsAnotherBuildIsNotKnown(t *testing.T) {
+	good := build(t, "1.7.9", "0.37.0")
+	for name, members := range map[string][]member{
+		"the index": changed(good, "package/dist/contract/index.json", `{"format":"omniview.contract-index/v1",`+
+			`"build":{"owner":"host","version":"1.7.8"},"surfaces":[]}`),
+		"app.json": changed(good, "package/dist/contract/app.json", `{"version":"1.7.8","comparesAs":"0.37.0"}`),
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := npm(t)
+			r.publish(t, "1.7.9", tarball(t, members))
+			report := against(t, r, write(t, files()), "1.7.9")
+			require.True(t, report.Incomplete(), report.Targets)
+			require.Contains(t, stage(t, report, plugincheck.StageContract).Reason, "another build")
+			require.Empty(t, r.held(t))
+
+			// The same in ui/node_modules.
+			report = check(t, plugincheck.Options{Dir: write(t, installed(files(), members)), CacheDir: r.cache})
+			require.True(t, report.Incomplete(), report.Targets)
+			require.Empty(t, report.Targets)
+		})
+	}
+
+	// What was kept is held to the same.
+	r := npm(t)
+	r.publish(t, "1.7.9", tarball(t, good))
+	dir := write(t, files())
+	against(t, r, dir, "1.7.9")
+	held := filepath.Join(r.cache, "apps", "1.7.9", "app.json")
+	require.NoError(t, os.WriteFile(held, []byte(`{"version":"1.7.8","comparesAs":"0.37.0"}`), 0o600))
+	require.Equal(t, "npm", against(t, r, dir, "1.7.9").Targets[0].From)
 }

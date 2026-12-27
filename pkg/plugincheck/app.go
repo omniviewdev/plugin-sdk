@@ -44,11 +44,19 @@ const (
 
 	// askedTimeout is how long npm has.
 	askedTimeout = 2 * time.Minute
+	// workPrefix starts the name of the folder that a fetch works in, which is left over after leftOverAge.
+	workPrefix  = ".tmp-"
+	leftOverAge = 24 * time.Hour
 )
 
 var (
 	// tagForm is a name that npm knows as a tag, and that no path, URL or range looks like.
 	tagForm = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9._-]{0,127}$`)
+	// rangeForm is what npm reads as a range of versions, of which it gives the newest, and not as a tag.
+	rangeForm = regexp.MustCompile(`^(?:[vV][0-9xX*]|[xX](?:\.|$))`)
+	// contractFile is what a contract is made of. Nothing else that a package holds there is written.
+	contractFile = regexp.MustCompile(`^(?:app\.json|(?:sdk/pkg/contract/)?(?:index\.json|` +
+		`snapshots/[A-Za-z0-9_@.-]{1,128}\.json))$`)
 	// npmCode is the name npm gives a failure, such as E404 or ENOTFOUND. Nothing else of what it writes is shown: it
 	// can hold the address of a registry with its password.
 	npmCode = regexp.MustCompile(`(?m)^npm (?:error|ERR!) code (E[A-Z0-9_]{1,40})\b`)
@@ -59,7 +67,7 @@ func exactVersion(spec string) bool { return semver.Canonical("v"+spec) == "v"+s
 
 // CheckAppSpec refuses what is neither a version of @omniviewdev/runtime nor a tag of it.
 func CheckAppSpec(spec string) error {
-	if exactVersion(spec) || tagForm.MatchString(spec) {
+	if exactVersion(spec) || tagForm.MatchString(spec) && !rangeForm.MatchString(spec) {
 		return nil
 	}
 	return fmt.Errorf("%q is no version of %s, such as 0.37.0, and no tag, such as nightly", spec, runtimeName)
@@ -109,21 +117,16 @@ func FetchApp(ctx context.Context, spec string, opts FetchOptions) (*FetchedApp,
 func fetchApp(ctx context.Context, spec string, opts FetchOptions) (*FetchedApp, error) {
 	kept := appCache(opts.CacheDir)
 	if kept != "" && exactVersion(spec) {
-		held := filepath.Join(kept, spec)
-		if app, err := pack.ReadApp(held); err == nil {
-			app.Release = spec
+		if app := readKept(filepath.Join(kept, spec), spec); app != nil {
 			return &FetchedApp{App: app, Version: spec, From: "cache"}, nil
-		}
-		// What is there and cannot be read is fetched anew.
-		if err := os.RemoveAll(held); err != nil {
-			kept = ""
 		}
 	}
 	// Beside the cache, so that what is read whole can be moved into it in one step.
 	var work string
 	var err error
 	if kept != "" {
-		work, err = os.MkdirTemp(kept, ".tmp-*")
+		sweep(kept)
+		work, err = os.MkdirTemp(kept, workPrefix+"*")
 	}
 	if kept == "" || err != nil {
 		kept = ""
@@ -139,17 +142,46 @@ func fetchApp(ctx context.Context, spec string, opts FetchOptions) (*FetchedApp,
 	if kept == "" {
 		return app, nil
 	}
-	// Another run may have kept the same version in the meantime: then this one reads its own.
-	held := filepath.Join(kept, app.Version)
-	if os.Rename(filepath.Join(work, "contract"), held) == nil {
-		if app.App, err = pack.ReadApp(held); err != nil {
-			return nil, errors.Join(err, os.RemoveAll(work))
-		}
-		app.Release = app.Version
-		app.remove = ""
-		return app, os.RemoveAll(work)
+	if held := keep(filepath.Join(work, "contract"), filepath.Join(kept, app.Version), app.Version); held != nil {
+		app.App, app.remove = held, ""
+		// What is left of the fetch is not worth failing it for.
+		_ = os.RemoveAll(work)
 	}
 	return app, nil
+}
+
+// keep moves the contract at from to held and gives it as it is read there; nil when it stays at from. A copy that
+// another run kept in the meantime is left to it: only one that cannot be read makes way.
+func keep(from, held, version string) *pack.App {
+	if os.Rename(from, held) != nil {
+		if readKept(held, version) != nil || os.RemoveAll(held) != nil || os.Rename(from, held) != nil {
+			return nil
+		}
+	}
+	return readKept(held, version)
+}
+
+// readKept is the kept contract of the version, or nil when there is none that can be believed.
+func readKept(dir, version string) *pack.App {
+	app, err := pack.ReadApp(dir)
+	if err != nil || app.Of(version) != nil {
+		return nil
+	}
+	return app
+}
+
+// sweep removes the work folders that runs which were killed left a day ago or more.
+func sweep(kept string) {
+	entries, err := os.ReadDir(kept)
+	if err != nil {
+		return
+	}
+	for _, entry := range entries {
+		if info, infoErr := entry.Info(); infoErr == nil && strings.HasPrefix(entry.Name(), workPrefix) &&
+			time.Since(info.ModTime()) > leftOverAge {
+			_ = os.RemoveAll(filepath.Join(kept, entry.Name()))
+		}
+	}
 }
 
 // appCache is the folder that holds a folder for each version; empty when there can be none.
@@ -174,18 +206,22 @@ func unpackApp(ctx context.Context, work, spec string, timeout time.Duration) (*
 	if err := os.Mkdir(packed, folderMode); err != nil {
 		return nil, err
 	}
+	// A project of its own: npm looks for none above, whose settings could choose the registry.
+	if err := os.WriteFile(filepath.Join(packed, "package.json"), []byte(`{"private":true}`), fileMode); err != nil {
+		return nil, err
+	}
 	if err := npmPack(ctx, packed, spec, timeout); err != nil {
 		return nil, err
 	}
-	tarballs, err := filepath.Glob(filepath.Join(packed, "*.tgz"))
-	if err != nil || len(tarballs) != 1 {
-		return nil, errors.New("npm pack wrote no package")
+	tarball, err := tarballIn(packed)
+	if err != nil {
+		return nil, err
 	}
 	contractDir := filepath.Join(work, "contract")
 	if err = os.Mkdir(contractDir, folderMode); err != nil {
 		return nil, err
 	}
-	version, err := extract(tarballs[0], contractDir)
+	version, err := extract(tarball, contractDir)
 	if err != nil {
 		return nil, err
 	}
@@ -196,11 +232,34 @@ func unpackApp(ctx context.Context, work, spec string, timeout time.Duration) (*
 		return nil, errors.New("version " + version + " holds no contract index (releases up to 0.36.0 carry none)")
 	}
 	app, err := pack.ReadApp(contractDir)
-	if err != nil {
+	if err == nil {
+		err = app.Of(version)
+	}
+	switch {
+	case errors.Is(err, pack.ErrOtherBuild):
+		return nil, errors.New("version " + version + " holds the contract of another build")
+	case err != nil:
 		return nil, errors.New("the contract of version " + version + " cannot be read")
 	}
-	app.Release = version
 	return &FetchedApp{App: app, Version: version, From: "npm"}, nil
+}
+
+// tarballIn is the one package that npm wrote into dir.
+func tarballIn(dir string) (string, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return "", err
+	}
+	var found []string
+	for _, entry := range entries {
+		if strings.HasSuffix(entry.Name(), ".tgz") {
+			found = append(found, filepath.Join(dir, entry.Name()))
+		}
+	}
+	if len(found) != 1 {
+		return "", errors.New("npm pack wrote no package")
+	}
+	return found[0], nil
 }
 
 // npmPack runs npm pack in dir, with nothing on its command line but the checked spec.
@@ -215,9 +274,10 @@ func npmPack(ctx context.Context, dir, spec string, timeout time.Duration) error
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	said := &childproc.Tail{Limit: maxNPMMessage}
-	// --prefer-online: a tag that has moved is seen.
+	// A cache of this fetch alone: with the user's, npm answers from what was there when the registry is not reached,
+	// and a tag that has moved is not seen.
 	cmd := exec.CommandContext(ctx, program, "pack", runtimeName+"@"+spec, "--pack-destination=.",
-		"--ignore-scripts", "--prefer-online", "--fetch-retries=1", "--workspaces=false", "--loglevel=error")
+		"--cache=../npm-cache", "--ignore-scripts", "--fetch-retries=1", "--workspaces=false", "--loglevel=error")
 	cmd.Dir, cmd.Stderr, cmd.WaitDelay = dir, said, pipeWait
 	err = childproc.Run(cmd)
 	switch {
@@ -234,13 +294,16 @@ func npmPack(ctx context.Context, dir, spec string, timeout time.Duration) error
 	return errors.New("npm could not get it")
 }
 
+// errUnpack is all that is said of a system's refusal to write what a package holds: its own words name the file.
+var errUnpack = errors.New("the package cannot be unpacked")
+
 // extract writes the files of dist/contract of the tarball into dir, and gives the version of the package. Nothing is
 // written outside dir, and nothing but plain files: a package that holds anything else there is refused whole.
 func extract(tarball, dir string) (string, error) {
 	unreadable := errors.New("the package cannot be read")
 	file, err := os.Open(tarball)
 	if err != nil {
-		return "", err
+		return "", errUnpack
 	}
 	defer file.Close()
 	if info, statErr := file.Stat(); statErr != nil || info.Size() > maxTarball {
@@ -252,7 +315,7 @@ func extract(tarball, dir string) (string, error) {
 	}
 	root, err := os.OpenRoot(dir)
 	if err != nil {
-		return "", err
+		return "", errUnpack
 	}
 	defer root.Close()
 	stream := &io.LimitedReader{R: unzipped, N: maxUnpacked}
@@ -289,7 +352,7 @@ func takeEntry(root *os.Root, header *tar.Header, from io.Reader, room int64) (i
 	if !inside || header.Typeflag == tar.TypeDir {
 		return 0, nil
 	}
-	if err := admitEntry(name, header, room); err != nil {
+	if err := admitEntry(name, header, room); err != nil || !contractFile.MatchString(name) {
 		return 0, err
 	}
 	return header.Size, writeEntry(root, name, from)
@@ -310,8 +373,8 @@ func admitEntry(name string, header *tar.Header, room int64) error {
 
 func writeEntry(root *os.Root, name string, from io.Reader) error {
 	if folder := path.Dir(name); folder != "." {
-		if err := root.MkdirAll(folder, folderMode); err != nil {
-			return err
+		if root.MkdirAll(folder, folderMode) != nil {
+			return errUnpack
 		}
 	}
 	out, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, fileMode)
@@ -319,13 +382,16 @@ func writeEntry(root *os.Root, name string, from io.Reader) error {
 		return errors.New("the package holds a file twice")
 	}
 	if err != nil {
-		return err
+		return errUnpack
 	}
 	_, err = io.Copy(out, from)
-	if err = errors.Join(err, out.Close()); errors.Is(err, io.ErrUnexpectedEOF) {
+	switch err = errors.Join(err, out.Close()); {
+	case errors.Is(err, io.ErrUnexpectedEOF):
 		return errors.New("the package cannot be read")
+	case err != nil:
+		return errUnpack
 	}
-	return err
+	return nil
 }
 
 // packageVersion is the version in the package.json of the runtime.
@@ -376,7 +442,9 @@ func (c *checker) compareFetched(ctx context.Context, spec string, named bool) e
 		return err
 	}
 	_, err = c.compare(app.App, app.Name(), app.From, c.meta.MinIDEVersion, named)
-	return errors.Join(err, app.Close())
+	// What is left of a fetch that was not kept is not worth failing the comparison for.
+	_ = app.Close()
+	return err
 }
 
 // compareOwn compares with the app of the installed runtime, which is in the plugin's folder. None of it was asked for,
@@ -463,8 +531,11 @@ func (c *checker) installedApp() (string, *pack.App, bool, error) {
 		return "", nil, false, nil
 	}
 	app, err := pack.ReadApp(dir)
+	if err == nil {
+		err = app.Of(oneLine(installed.Version))
+	}
 	if err != nil {
 		return "", nil, false, err
 	}
-	return oneLine(installed.Version), app, true, nil
+	return app.Release, app, true, nil
 }

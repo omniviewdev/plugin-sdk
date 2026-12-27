@@ -28,20 +28,27 @@ const (
 // comparesAsForm is the release that an app compares itself as with a plugin's min_ide_version.
 var comparesAsForm = regexp.MustCompile(`^(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})$`)
 
+// unreleased is what a build from before packages named themselves calls itself.
+const unreleased = "dev"
+
+// ErrOtherBuild is a package whose contract is of a build that calls itself by another version.
+var ErrOtherBuild = errors.New("pack: the package holds the contract of another build")
+
 // App is the contract of one build of Omniview, as the folder dist/contract of its @omniviewdev/runtime package holds
 // it. A package from before it said which app it is holds the app's own index alone.
 type App struct {
 	// ComparesAs is the release that the app compares itself as with min_ide_version; empty when the package does not
 	// say.
 	ComparesAs string
-	// Release is the version of the package that the folder is of, when the caller knows it: it names the build in a
-	// report.
+	// Release is the version of the package that the folder is of, once Of was told: it names the build in a report.
 	Release string
 	// WithSDK is whether the package holds the index of the SDK that the app is built with.
 	WithSDK bool
 
 	index contract.Index
 	dir   string
+	// said is what app.json calls the build.
+	said string
 }
 
 // ReadApp reads the folder dist/contract of a runtime package. An error says that nothing of it is to be believed.
@@ -54,12 +61,13 @@ func ReadApp(dir string) (*App, error) {
 		return nil, err
 	default:
 		var held struct {
+			Version    string `json:"version"`
 			ComparesAs string `json:"comparesAs"`
 		}
 		if err = json.Unmarshal(said, &held); err != nil || !comparesAsForm.MatchString(held.ComparesAs) {
 			return nil, errors.New("pack: app.json does not say which release the app is")
 		}
-		app.ComparesAs, app.WithSDK = held.ComparesAs, true
+		app.said, app.ComparesAs, app.WithSDK = held.Version, held.ComparesAs, true
 	}
 	if app.WithSDK {
 		app.index, err = hostIndex(dir, filepath.Join(dir, "sdk"))
@@ -67,6 +75,22 @@ func ReadApp(dir string) (*App, error) {
 	}
 	app.index, err = readIndex(dir, indexName, hostOwner)
 	return app, err
+}
+
+// Of says that the folder is of the package of that version, which then names the build in a report. It refuses a
+// contract that is not to be believed: a surface of an index that is not one, or a build that calls itself by another
+// version than the package (ErrOtherBuild).
+func (a *App) Of(version string) error {
+	if err := contract.ValidateIndex(a.index); err != nil {
+		return fmt.Errorf("pack: %w", err)
+	}
+	for _, said := range []string{a.index.Build.Version, a.said} {
+		if said != "" && said != unreleased && said != version {
+			return ErrOtherBuild
+		}
+	}
+	a.Release = version
+	return nil
 }
 
 // Compare says what of the facts of a plugin the app offers. minimum is the plugin's min_ide_version; an app that is
