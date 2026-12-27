@@ -78,3 +78,21 @@ func TestRealPluginsAgainstRealBuilds(t *testing.T) {
 		}
 	}
 }
+
+// The same Karpenter archive with a use of a surface that Kubernetes would own: no app index can hold it, so it is no
+// reason to refuse.
+func TestARealPluginThatUsesAnotherPluginsSurfaceIsNotRefused(t *testing.T) {
+	index, snapshots := app(t, "ea97d5992e")
+	folder, err := snapshots.Sub("snapshots")
+	require.NoError(t, err)
+	data, err := os.ReadFile(filepath.Join("testdata", "fit", "karpenter.json"))
+	require.NoError(t, err)
+	facts, err := contract.ParseFacts(data)
+	require.NoError(t, err)
+	facts.Uses = append(facts.Uses, need("kubernetes/extension-points@1", 0))
+
+	report := contract.CheckWithFolder(facts, index, folder)
+	require.Equal(t, contract.VerifyFail, report.Verdict)
+	require.Equal(t, contract.FitUnknown, report.Fit, report.Reason)
+	require.False(t, report.Fit.Refuses())
+}

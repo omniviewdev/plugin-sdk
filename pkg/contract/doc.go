@@ -65,6 +65,10 @@
 // ManifestFindings adds K009 for what the manifest loader refused. A host acts on VerifyReport.Fit (Fit.Refuses); the
 // verdict, and VerifyReport.Refused, are what an author's tools act on.
 //
+// The Fit is of the surfaces alone. It does not know that the facts are of another plugin, another version or another
+// manifest than the archive's (K005, which only the verdict of a report that holds it shows): a host that reads an
+// archive must find that out first, and takes such facts as unknown without reading the Fit.
+//
 // The package imports only the standard library, so every package of the SDK can import it, and a tool that checks a
 // plugin against a host can import it without carrying gRPC. What reads the code and the table together, to say that
 // they agree, is in the tests of this package.

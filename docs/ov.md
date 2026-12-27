@@ -83,7 +83,7 @@ The report's `fit` says the same:
 | `too-new` | `needs a newer Omniview` | the host has the part, in an older form |
 | `too-old` | `is for an older Omniview` | the host has the part only in a newer major |
 | `missing` | `uses something this Omniview does not have` | a part is not there and nothing says whether the host is older or newer, or the parts point both ways |
-| `unknown` | none | not judged: no host, no `contract.json` or one that cannot be read, or an item that cannot be looked up |
+| `unknown` | none | not judged: no host, no `contract.json` or one that cannot be read, an item that cannot be looked up, or nothing amiss but a surface that another plugin owns |
 
 Omniview goes by `fit`, not by the verdict: it does not refuse a plugin whose `contract.json` it cannot read, while `verify` calls that an error, because there you can fix it. A surface whose entry in the host's index holds `negotiated:additions` is one of which that host leaves out what it does not know: a later revision or a missing item of it is a warning.
 

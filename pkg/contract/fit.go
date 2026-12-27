@@ -15,8 +15,8 @@ const (
 	FitTooOld Fit = "too-old"
 	// FitMissing: the build lacks a part and nothing says whether it is older or newer, or the parts point both ways.
 	FitMissing Fit = "missing"
-	// FitUnknown: the plugin was not judged: no facts, facts or an index that cannot be used, or an item that cannot
-	// be looked up.
+	// FitUnknown: the plugin was not judged: no facts, facts or an index that cannot be used, an item that cannot be
+	// looked up, or nothing wrong but a surface that another plugin owns.
 	FitUnknown Fit = "unknown"
 )
 

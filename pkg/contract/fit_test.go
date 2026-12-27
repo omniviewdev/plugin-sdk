@@ -173,3 +173,18 @@ func TestAReportKeepsItsFitThroughLaterStagesAndJSON(t *testing.T) {
 	require.NoError(t, json.Unmarshal([]byte(`{"format":"omniview.verify-report/v1","verdict":"pass"}`), &old))
 	require.Empty(t, old.Fit)
 }
+
+// A surface that another plugin owns is in no index of the app, whether or not that plugin is there: it says nothing
+// about the app. The finding stays, for the author.
+func TestAnotherPluginsSurfaceSaysNothingAboutTheApp(t *testing.T) {
+	app := build(row("host/kit@0", 17))
+	other := need("kubernetes/extension-points@1", 0)
+
+	alone := contract.Check(fitFacts(other, need("host/kit@0", 17)), app)
+	require.Equal(t, contract.VerifyFail, alone.Verdict)
+	require.Equal(t, contract.FitUnknown, alone.Fit)
+	require.Empty(t, alone.Reason)
+
+	require.Equal(t, contract.FitTooNew, contract.Check(fitFacts(other, need("host/kit@0", 19)), app).Fit)
+	require.Equal(t, contract.FitMissing, contract.Check(fitFacts(other, need("sdk/none@1", 0)), app).Fit)
+}

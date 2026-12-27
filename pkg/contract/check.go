@@ -42,6 +42,9 @@ const tier = 1
 // additionsKey marks, as an item of an index row, a surface of which the build leaves out what it does not know.
 const additionsKey = NegotiatedKind + ":additions"
 
+// hostOwner is the owner of an app's own surfaces and of its index.
+const hostOwner = "host"
+
 // stageContract is the stage of the findings of this check.
 const stageContract = "contract"
 
@@ -301,8 +304,10 @@ func (c *collector) fit() (Fit, string) {
 		return FitTooOld, c.older
 	case c.silent != "":
 		return FitMissing, c.silent
+	case c.newer != "":
+		return FitMissing, c.newer
 	}
-	return FitMissing, c.newer
+	return FitUnknown, "" // No error says anything about this build.
 }
 
 func (c *collector) add(finding Finding) {
@@ -512,7 +517,10 @@ func (r *reference) missing(c *collector, use Use) Finding {
 	name, _, _ := strings.Cut(use.Surface, "@")
 	have := r.majorsOf(name)
 	if len(have) == 0 {
-		c.lean(FitMissing, shown(use.Surface)+" is not here")
+		// Only the app's own surfaces and the SDK's are in an index: another plugin's says nothing about this build.
+		if owner, _, _ := strings.Cut(use.Surface, "/"); owner == hostOwner || owner == IndexOwnerSDK {
+			c.lean(FitMissing, shown(use.Surface)+" is not here")
+		}
 		return Finding{
 			Stage: stageContract, Rule: "K001", Severity: SeverityError, Surface: use.Surface,
 			Message: sentence("K001", "surface", shown(use.Surface)),
