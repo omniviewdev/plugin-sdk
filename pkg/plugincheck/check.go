@@ -25,6 +25,11 @@ type Options struct {
 	// Owners are plugins that this one requires connections of, each a folder that holds plugin.yaml or the file
 	// itself. A pair that the manifest asks and an owner does not export is a warning.
 	Owners []string
+	// Apps are builds of Omniview to compare with: a version of @omniviewdev/runtime, or a tag such as nightly. With
+	// none, the app of the installed runtime is compared with, and nothing is fetched.
+	Apps []string
+	// CacheDir is where the contracts of app builds are kept; empty is the user's cache folder.
+	CacheDir string
 	// Output, when set, receives what the programs write.
 	Output io.Writer
 	// Timeout is how long one program has; zero is ten minutes.
@@ -155,6 +160,14 @@ func (c *checker) timed(name string, run func() outcome) Stage {
 // Run checks the folder of opts. Every stage that can run does, whatever an earlier one found. An error is a failure of
 // the check itself; what is wrong with the plugin is in the report.
 func Run(ctx context.Context, opts Options) (Report, error) {
+	for _, app := range opts.Apps {
+		if err := CheckAppSpec(app); err != nil {
+			return Report{}, err
+		}
+	}
+	if opts.Quick && len(opts.Apps) > 0 {
+		return Report{}, errors.New("plugincheck: an app is compared with what is built: a quick check builds nothing")
+	}
 	dir, err := filepath.Abs(opts.Dir)
 	if err != nil {
 		return Report{}, err
@@ -191,7 +204,7 @@ func Run(ctx context.Context, opts Options) (Report, error) {
 		// After the builds, which download the SDK that the versions are compared with.
 		stages = append(stages, c.timed(StageVersions, c.checkVersions), goStage, uiStage,
 			c.timed(StageArchive, func() outcome { return c.checkArchive(ctx) }),
-			c.timed(StageContract, c.checkContract))
+			c.timed(StageContract, func() outcome { return c.checkContract(ctx) }))
 	}
 	stages = append(stages, c.timed(StagePublish, c.checkPublish))
 	if err = ctx.Err(); err != nil {

@@ -27,6 +27,15 @@ func FactsMismatch(field string) Finding {
 	return finding
 }
 
+// AppTooOld is app.too-old: asked is the plugin's min_ide_version and comparesAs the release that the app compares
+// itself as. Both are releases, such as 0.37.0.
+func AppTooOld(asked, comparesAs string) Finding {
+	finding := stageFinding(RuleAppTooOld)
+	finding.File = manifestFile
+	finding.Message = sentence(RuleAppTooOld, "app", comparesAs, "asked", asked)
+	return finding
+}
+
 // CapabilityMismatch is K006: a capability that the manifest declares and the binary does not serve, or the reverse.
 func CapabilityMismatch(capability string) Finding {
 	finding := stageFinding("K006")

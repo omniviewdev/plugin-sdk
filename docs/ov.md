@@ -42,6 +42,7 @@ ov plugin check ./release-notes
 ov plugin check --quick         # reads files only: no go, no pnpm
 ov plugin check --publish       # what would keep it from being published is an error
 ov plugin check --owner ../omniview-plugin-kubernetes   # warn of what a required plugin does not export
+ov plugin check --app 0.37.0 --app nightly               # does it run in these builds of Omniview?
 ```
 
 One run says all that is wrong, one line each with file, line and what to do:
@@ -58,14 +59,29 @@ README.md: warning publish.placeholder: The text of the template is still in the
 | `go` | `go build ./pkg`, `go vet` and `go test`, with `GOWORK=off` as the app builds a linked folder. | no |
 | `ui` | `pnpm install --frozen-lockfile` where the packages are missing or behind, then your `typecheck`, `test` and `build` scripts. A `typecheck` that `build` names is not run twice. | no |
 | `archive` | Packs what was built into a temporary folder and verifies it, as `pack` and `verify` do. | no |
-| `contract` | Compares what the plugin uses of the app with the app build of your installed `@omniviewdev/runtime`. | no |
+| `contract` | Compares what the plugin uses with an app build: those of `--app`, else the one of your installed `@omniviewdev/runtime`. See [Which app](#which-app). | no |
 | `publish` | What a listing needs: the catalog keys, a GitHub repository, a README, `LICENSE`, an icon, your own words in place of the template's. Warnings, errors with `--publish`. | yes |
 
 A check writes what `pnpm install` and `pnpm run build` write (`node_modules`, `ui/dist`), and nothing else. It runs your build and test scripts with your environment, so check only code that you would run.
 
-The verdict is `fail` when there is an error. It is `pass` only when every stage ran and an app build was compared with all that the plugin uses. What the plugin uses of the SDK is not in the runtime package, so it is listed as not compared and the verdict is `unverified`; exit status 0 either way.
+The verdict is `fail` when there is an error. It is `pass` only when every stage ran and an app build was compared with all that the plugin uses. What a build's package says nothing about is listed as not compared, and the verdict is then `unverified`; exit status 0 either way.
 
-The exit status is 1 with an error, and 5 when a stage could not run (no `go` or `pnpm`, no network, a program that ran for ten minutes or wrote without end). `--verbose` writes what the programs say to standard error. `--format json` prints one [`omniview.check-report/v1`](../schema/contract/check-report/v1.json) document.
+The exit status is 1 with an error, and 5 when a stage could not run (no `go` or `pnpm`, no network, a program that ran for ten minutes or wrote without end, an app of `--app` that nothing is known of). An error that was found is said first: the status is then 1, whatever else could not run. `--verbose` writes what the programs say to standard error. `--format json` prints one [`omniview.check-report/v1`](../schema/contract/check-report/v1.json) document.
+
+### Which app
+
+```sh
+ov plugin check --app 0.37.0                 # a release
+ov plugin check --app nightly                # a tag of @omniviewdev/runtime
+ov plugin verify dist/notes.tar.gz --app 0.37.0   # an archive; one app
+```
+
+The contract of an app build is in its `@omniviewdev/runtime` package. `ov` gets it with `npm pack`, so npm's own settings (registry, proxy) apply. A version is fetched once and kept in your cache folder (`omniview/ov/apps`): a published version does not change. Delete that folder to fetch anew, such as after you point npm at another registry. A tag is asked for each time, and when the registry is not reached nothing is known of it. A package whose contract calls itself by another version is refused.
+
+- A build refuses a plugin whose `min_ide_version` is newer than what it compares itself as: that is the error `app.too-old`.
+- With `--app`, an app that nothing is known of (not published, no network, no npm, a release up to 0.36.0, which carries no contract) is never a pass: the exit status is 5, or 1 when an error was found too.
+- Without `--app`, `check` opens no connection, needs no npm and reads no cache: it compares with the installed runtime. With `min_ide_version` it says `Not compared with 0.37.0, the min_ide_version; run with --app 0.37.0.` An installed runtime that is older than `min_ide_version` is not compared with.
+- Packages from before they named their SDK hold the app's own parts alone: what the plugin uses of the SDK is then listed as not compared.
 
 ## Pack a plugin
 
@@ -117,7 +133,7 @@ ov plugin verify dist/example-linux_amd64.tar.gz
 ov plugin verify dist/example-linux_amd64.tar.gz --host <contractindex> --host-sdk <plugin-sdk module> --format json
 ```
 
-`verify` reads the archive, or the folder of an unpacked one, once. It extracts nothing and executes nothing, so it can be run on an archive from anywhere. It checks the manifest, the theme, visual, check and agent files by the rules that a host has for an install, that the binary and `assets/` that the capabilities need are there, and that `contract.json` says what the archive holds: the plugin's id and version, the digest of the manifest and of the binary, and the SDK the binary was built with. With `--host` and `--host-sdk` (both or neither) it also checks that the host offers what the plugin uses. Without them the surfaces are not judged and the verdict is `unverified`.
+`verify` reads the archive, or the folder of an unpacked one, once. It extracts nothing and executes nothing, so it can be run on an archive from anywhere. It checks the manifest, the theme, visual, check and agent files by the rules that a host has for an install, that the binary and `assets/` that the capabilities need are there, and that `contract.json` says what the archive holds: the plugin's id and version, the digest of the manifest and of the binary, and the SDK the binary was built with. With `--host` and `--host-sdk` (both or neither) it also checks that the host offers what the plugin uses. `--app <version or tag>` takes the two from that build's package instead (see [Which app](#which-app); `pack` has no such flag). Without either, the surfaces are not judged and the verdict is `unverified`.
 
 The exit status is 1 when the verdict is `fail` or the archive is not one that can be read, and 0 for `pass` and `unverified`. `--format json` prints an [`omniview.verify-report/v1`](../schema/contract/verify-report/v1.json) report.
 

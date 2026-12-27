@@ -30,6 +30,8 @@ type VerifyOptions struct {
 	Archive string
 	// Host is a contractindex folder and HostSDK the SDK module folder that the host pins; both or neither.
 	Host, HostSDK string
+	// App is a build of Omniview, in place of the two folders; see ReadApp.
+	App *App
 
 	buildInfo buildInfoReader
 	limits    archiveLimits
@@ -41,7 +43,7 @@ type VerifyOptions struct {
 // read is an *ArchiveError; what it finds in one is in the report.
 func Verify(ctx context.Context, opts VerifyOptions) (contract.VerifyReport, error) {
 	none := contract.VerifyReport{}
-	if (opts.Host == "") != (opts.HostSDK == "") {
+	if (opts.Host == "") != (opts.HostSDK == "") || opts.App != nil && opts.Host != "" {
 		return none, ErrHostPair
 	}
 	if opts.buildInfo == nil {
@@ -77,7 +79,7 @@ func verifyIn(ctx context.Context, spool string, opts *VerifyOptions) (contract.
 	}
 	findings = append(findings, mismatched(found, meta, loaded, opts.buildInfo)...)
 	subject := contract.Plugin{ID: meta.ID, Version: meta.Version}
-	report, err := judge(opts, subject, found.data[contract.FactsFile])
+	report, err := judge(opts, subject, meta.MinIDEVersion, found.data[contract.FactsFile])
 	if err != nil {
 		return none, err
 	}
@@ -352,8 +354,11 @@ func recordIn(read buildInfoReader, file string) (record buildRecord, err error)
 // judge is the report of the surfaces that the facts name. With no host they are not judged, against the SDK of this
 // build or any other: the report says so, and still says that there are no facts or that they are not facts. A host
 // whose index cannot be believed judged nothing either.
-func judge(opts *VerifyOptions, subject contract.Plugin, facts []byte) (contract.VerifyReport, error) {
+func judge(opts *VerifyOptions, subject contract.Plugin, minimum string, facts []byte) (contract.VerifyReport, error) {
 	none := contract.VerifyReport{}
+	if opts.App != nil {
+		return judgeApp(opts.App, subject, minimum, facts)
+	}
 	if opts.Host == "" {
 		index, err := contract.SDKIndex()
 		if err != nil {
@@ -386,6 +391,19 @@ func judge(opts *VerifyOptions, subject contract.Plugin, facts []byte) (contract
 		return none, err
 	}
 	return report, nil
+}
+
+// judgeApp is the report of a comparison with an app. What the app's package says nothing about is named, and leaves
+// the plugin unverified.
+func judgeApp(app *App, subject contract.Plugin, minimum string, facts []byte) (contract.VerifyReport, error) {
+	report, notCompared, err := app.Compare(subject, facts, minimum)
+	if err != nil || len(notCompared) == 0 || app.WithSDK {
+		return report, err
+	}
+	finding := contract.NoHost()
+	finding.Message = "The app's package does not say all of the app; not compared: " +
+		strings.Join(notCompared, ", ") + "."
+	return report.Add(finding), nil
 }
 
 func checkAgainst(roots *snapshotRoots, opts *VerifyOptions, subject contract.Plugin, facts []byte,

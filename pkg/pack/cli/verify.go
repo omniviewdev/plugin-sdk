@@ -12,6 +12,7 @@ import (
 	"github.com/omniviewdev/plugin-sdk/internal/cliexit"
 	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	"github.com/omniviewdev/plugin-sdk/pkg/pack"
+	"github.com/omniviewdev/plugin-sdk/pkg/plugincheck"
 )
 
 const (
@@ -21,13 +22,14 @@ const (
 
 func verifyCommand() *cobra.Command {
 	var opts pack.VerifyOptions
-	var format string
+	var format, app string
 	command := &cobra.Command{
 		Use:   "verify <archive>",
-		Short: "Check a plugin archive, and with a host, whether the host offers what the plugin uses",
-		Long: "Check a plugin archive: its manifest, its data files and its contract.json, and with --host and " +
-			"--host-sdk, what the plugin uses against what that host offers. Nothing is extracted or executed. " +
-			"The exit status is 1 when the verdict is fail.\n\nJSON follows " +
+		Short: "Check a plugin archive, and with an app, whether the app offers what the plugin uses",
+		Long: "Check a plugin archive: its manifest, its data files and its contract.json, and with --app, or " +
+			"--host and --host-sdk, what the plugin uses against what that app offers. Nothing of the archive is " +
+			"extracted or executed. The exit status is 1 when the verdict is fail, and 5 when nothing is known of " +
+			"the app of --app.\n\nJSON follows " +
 			"https://omniview.dev/schema/contract/verify-report/v1.json.",
 		Args: exactly(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -35,6 +37,19 @@ func verifyCommand() *cobra.Command {
 				return cliexit.Usage("--format is text or json")
 			}
 			opts.Archive = args[0]
+			if cmd.Flags().Changed("app") {
+				if opts.Host != "" || opts.HostSDK != "" {
+					return cliexit.Usage("--app is in place of --host and --host-sdk")
+				}
+				if err := plugincheck.CheckAppSpec(app); err != nil {
+					return cliexit.Usage("--app: " + err.Error())
+				}
+				fetched, err := plugincheck.FetchApp(cmd.Context(), app, plugincheck.FetchOptions{})
+				if err != nil {
+					return cliexit.Fail(cliexit.StatusFailure, "app", "nothing is known of the app: "+err.Error())
+				}
+				opts.App = fetched.App
+			}
 			report, err := pack.Verify(cmd.Context(), opts)
 			if err != nil {
 				return failure(cmd, err)
@@ -58,6 +73,8 @@ func verifyCommand() *cobra.Command {
 	flags := command.Flags()
 	flags.StringVar(&opts.Host, "host", "", "contract index folder of a host to check against")
 	flags.StringVar(&opts.HostSDK, "host-sdk", "", "folder of the plugin-sdk module that the host pins")
+	flags.StringVar(&app, "app", "", "an app to check against: a version of @omniviewdev/runtime, such as 0.37.0, or "+
+		"a tag, such as nightly (needs npm)")
 	flags.StringVar(&format, "format", formatText, "text or json")
 	return command
 }

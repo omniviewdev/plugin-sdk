@@ -113,6 +113,8 @@ func hintOf(rule string) string {
 		return "Pack again with ov plugin pack."
 	case contract.RuleIndexInvalid:
 		return "The app's contract index in ui/node_modules cannot be read: run pnpm install again."
+	case contract.RuleAppTooOld:
+		return "Lower min_ide_version if the plugin runs on that app; else it needs a newer one."
 	case contract.RuleDetailUnverifiable:
 		return "This item could not be compared with the app."
 	case contract.RuleTruncated:

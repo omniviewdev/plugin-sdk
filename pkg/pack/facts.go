@@ -687,33 +687,35 @@ func refusals(report contract.VerifyReport) error {
 
 // hostIndex is what a host offers: its own surfaces and those of the SDK it pins.
 func hostIndex(host, hostSDK string) (contract.Index, error) {
-	read := func(dir, name, owner string) (contract.Index, error) {
-		data, err := readFile(dir, name, contract.MaxIndexBytes)
-		if err != nil {
-			return contract.Index{}, fmt.Errorf("pack: the contract index of %q cannot be read: %w", dir, err)
-		}
-		index, err := contract.ParseIndex(data)
-		if err != nil {
-			return index, err
-		}
-		if err = contract.ValidateIndexHeader(index); err == nil && index.Build.Owner != owner {
-			err = fmt.Errorf("the owner is not %s", owner)
-		}
-		if err != nil {
-			err = fmt.Errorf("pack: the header of the contract index of %q cannot be believed: %w", dir, err)
-		}
-		return index, err
-	}
-	index, err := read(host, "index.json", hostOwner)
+	index, err := readIndex(host, indexName, hostOwner)
 	if err != nil {
 		return contract.Index{}, err
 	}
-	sdkIndex, err := read(hostSDK, "pkg/contract/index.json", contract.IndexOwnerSDK)
+	sdkIndex, err := readIndex(hostSDK, "pkg/contract/index.json", contract.IndexOwnerSDK)
 	if err != nil {
 		return contract.Index{}, err
 	}
 	index.Surfaces = append(index.Surfaces, sdkIndex.Surfaces...)
 	return index, nil
+}
+
+// readIndex reads the contract index in the file name of dir, which is to be of owner.
+func readIndex(dir, name, owner string) (contract.Index, error) {
+	data, err := readFile(dir, name, contract.MaxIndexBytes)
+	if err != nil {
+		return contract.Index{}, fmt.Errorf("pack: the contract index of %q cannot be read: %w", dir, err)
+	}
+	index, err := contract.ParseIndex(data)
+	if err != nil {
+		return index, err
+	}
+	if err = contract.ValidateIndexHeader(index); err == nil && index.Build.Owner != owner {
+		err = fmt.Errorf("the owner is not %s", owner)
+	}
+	if err != nil {
+		err = fmt.Errorf("pack: the header of the contract index of %q cannot be believed: %w", dir, err)
+	}
+	return index, err
 }
 
 // folders is the files of several folders: the first that has a name gives it.

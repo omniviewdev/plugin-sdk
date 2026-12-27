@@ -323,6 +323,25 @@ func validateSnapshot(snapshot Snapshot, full bool) error {
 // owner, a printable version, a commit that is empty or a hex digest, and a bounded count of surfaces.
 func ValidateIndexHeader(index Index) error { return validateHeader(index) }
 
+// ValidateIndex is ValidateIndexHeader with each surface, and that no two have one id: what a check needs to believe
+// every row of an index, whichever a plugin uses.
+func ValidateIndex(index Index) error {
+	if err := validateHeader(index); err != nil {
+		return err
+	}
+	held := make(map[string]bool, len(index.Surfaces))
+	for _, surface := range index.Surfaces {
+		if held[surface.ID] {
+			return invalid("two surfaces have one id")
+		}
+		held[surface.ID] = true
+		if err := validateSnapshot(surface, false); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func validateHeader(index Index) error {
 	switch {
 	case index.Format != IndexFormat:
