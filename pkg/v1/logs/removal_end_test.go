@@ -147,3 +147,100 @@ func enabled(selection string) logs.LogSessionOptions {
 func hasEnded(items []timelineItem) bool {
 	return slices.ContainsFunc(items, func(it timelineItem) bool { return it.event != nil && ended(*it.event) })
 }
+
+// lateStart is a sink that is still taking the news that a source started while that
+// source is removed.
+type lateStart struct {
+	*timeline
+	taking  chan struct{} // closed when the news arrived
+	release chan struct{} // closed when the remover has returned
+	once    sync.Once
+}
+
+func (s *lateStart) OnEvent(sessionID string, event logs.LogStreamEvent) {
+	if event.Type == logs.StreamEventSourceAdded && event.SourceID == "a" {
+		s.once.Do(func() {
+			close(s.taking)
+			// A remover that waits for the news to be sent does not return before it: the bound is for it.
+			select {
+			case <-s.release:
+			case <-time.After(300 * time.Millisecond):
+			}
+		})
+	}
+	s.timeline.OnEvent(sessionID, event)
+}
+
+// twoWatched is a manager whose deployment resolves to two followed sources and a watcher of
+// them, over a sink that is slow to take that the first started.
+func twoWatched(t *testing.T, sink *lateStart) (*rig, chan<- logs.SourceEvent) {
+	sources := map[string]*tailLog{"a": newTailLog(), "b": newTailLog()}
+	handler := logs.Handler{
+		Plugin: "test", Resource: "pod",
+		Handler: func(pctx *types.PluginContext, req logs.LogStreamRequest) (io.ReadCloser, error) {
+			return sources[req.SourceID].open(pctx, req)
+		},
+	}
+	watched := make(chan logs.SourceEvent)
+	resolve := func(
+		*types.PluginContext, *resourcev2.Value, logs.SourceResolverOptions,
+	) (*logs.SourceResolverResult, error) { //nolint:unparam // It is a logs.SourceResolver.
+		found := []logs.LogSource{{ID: "a"}, {ID: "b"}}
+		return &logs.SourceResolverResult{Sources: found, Events: watched}, nil
+	}
+	r := newRig(t, map[string]logs.Handler{"test/pod": handler}, func(c *logs.ManagerConfig) {
+		c.Resolvers = map[string]logs.SourceResolver{"deployment": resolve}
+		c.Sink = sink
+	})
+	r.tl = sink.timeline
+	return r, watched
+}
+
+// saidOf are the events that named the source, in order.
+func saidOf(items []timelineItem, source string) []string {
+	var out []string
+	for _, it := range items {
+		if it.event != nil && it.event.SourceID == source {
+			out = append(out, it.event.Type.String())
+		}
+	}
+	return out
+}
+
+func hasRemoval(events []logs.LogStreamEvent) bool {
+	return slices.ContainsFunc(events, func(e logs.LogStreamEvent) bool { return e.Type == logs.StreamEventSourceRemoved })
+}
+
+// A source says that it started before it is said to be removed, or not at all.
+func TestARemovedSourceIsNotAddedAgainByItsOwnStart(t *testing.T) {
+	removers := map[string]func(*rig, string, chan<- logs.SourceEvent){
+		"an update": func(r *rig, id string, _ chan<- logs.SourceEvent) {
+			if _, err := r.mgr.UpdateSessionOptions(r.ctx, id, enabled("b")); err != nil {
+				r.t.Error(err)
+			}
+		},
+		"the watcher of its sources": func(r *rig, _ string, watched chan<- logs.SourceEvent) {
+			watched <- logs.SourceEvent{Type: logs.SourceRemoved, Source: logs.LogSource{ID: "a"}}
+			// The watcher takes the event before it says anything of it: it is given the time to.
+			for i := 0; i < 100 && !hasRemoval(r.tl.events()); i++ {
+				time.Sleep(time.Millisecond)
+			}
+		},
+	}
+	for name, remove := range removers {
+		t.Run(name, func(t *testing.T) {
+			sink := &lateStart{timeline: newTimeline(), taking: make(chan struct{}), release: make(chan struct{})}
+			r, watched := twoWatched(t, sink)
+			session := r.openKey("deployment", logs.LogSessionOptions{Follow: true, IncludeSourceEvents: true})
+			<-sink.taking
+			remove(r, session.ID, watched)
+			close(sink.release)
+
+			items := r.tl.until(t, "both events of a", func(items []timelineItem) bool { return len(saidOf(items, "a")) == 2 })
+			want := []string{logs.StreamEventSourceAdded.String(), logs.StreamEventSourceRemoved.String()}
+			if got := saidOf(items, "a"); !slices.Equal(got, want) {
+				t.Fatalf("said of a = %v, want %v", got, want)
+			}
+		})
+	}
+}
