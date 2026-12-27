@@ -20,6 +20,8 @@ import (
 // published daily.
 
 const (
+	// runWrite is the advice to a dry run that finds the pin too old.
+	runWrite = ": run with --write and merge it"
 	// templatePins is the package.json of the UI template.
 	templatePins = "templates/ui/ui/package.json"
 	// templateCheck makes a plugin from the template, builds it and, with --app, asks whether an app build fits it.
@@ -117,7 +119,13 @@ func checkPins(ctx context.Context, opts Options, tools ProtoTools) (pins, error
 		kept = strings.TrimSuffix(kept, ":")
 	}
 	if err = judgePin(ctx, opts.Dir, found, published, now, tools); err != nil {
-		return pins{}, err
+		var refused *RefusalError
+		if kept == "" || !errors.As(err, &refused) {
+			return pins{}, err
+		}
+		// This is the --write that the pin's own message asks for: what stopped it moving is the thing to say.
+		return pins{}, refuse(ReasonPins, "%s; and the newest of the line cannot be used either: %s",
+			strings.TrimSuffix(refused.Message, runWrite), strings.TrimPrefix(kept, "--write keeps the pin: "))
 	}
 
 	switch {
@@ -150,7 +158,7 @@ func judgePin(ctx context.Context, dir string, template pins, published []npmPac
 		case !known:
 			return refuse(ReasonPins, "npm does not say when %s@%s was published", name, template.version)
 		case now.Sub(since) > maxPinAge:
-			return refuse(ReasonPins, "%s@%s, published %s, is more than %d days old: run with --write and merge it",
+			return refuse(ReasonPins, "%s@%s, published %s, is more than %d days old"+runWrite,
 				name, template.version, since.UTC().Format(time.DateOnly), int(maxPinAge/day))
 		}
 	}

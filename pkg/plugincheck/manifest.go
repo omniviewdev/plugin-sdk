@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"syscall"
 
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	"github.com/omniviewdev/plugin-sdk/pkg/pack"
@@ -53,7 +54,8 @@ func (c *checker) read(name string, limit int64) ([]byte, error) {
 // exists is whether there is anything of that name. What cannot be looked at is there: reading it says why.
 func (c *checker) exists(name string) bool {
 	_, err := os.Stat(filepath.Join(c.dir, filepath.FromSlash(name)))
-	return !errors.Is(err, fs.ErrNotExist)
+	// A file where a folder would be, such as a file named ui, holds nothing of that name either.
+	return !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, syscall.ENOTDIR)
 }
 
 // checkManifest loads plugin.yaml as the app does, with the loader's own sentence and line, then the data files it

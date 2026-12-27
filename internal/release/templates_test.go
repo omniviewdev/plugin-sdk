@@ -189,6 +189,20 @@ func TestANewestThatCannotBeUsedDoesNotStopWrite(t *testing.T) {
 	}
 }
 
+// A --write that can neither move the pin nor keep it says both reasons: the advice to run --write alone would be to do
+// what was just done.
+func TestWriteSaysWhyItCouldNotMoveEither(t *testing.T) {
+	f := newFixture(t)
+	c := published(newer)
+	for _, name := range []string{"@omniviewdev/kit", "@omniviewdev/runtime", "@omniviewdev/vite-plugin"} {
+		c.views[name] = view("0.36.0", newer, time.Now().Add(-40*24*time.Hour), nightly)
+	}
+	c.fail = map[string]error{check + " --app " + newer + " --pins " + newer: errors.New("exit status 1")}
+	_, err := f.run(release.Options{Version: "0.2.0", Write: true, NoFetch: true}, f.passing(c))
+	require.ErrorContains(t, err, "more than 30 days old")
+	require.ErrorContains(t, err, "and the newest of the line cannot be used either:")
+}
+
 func TestAPinThatIsGoneOrOldIsRefused(t *testing.T) {
 	now := time.Date(2027, 3, 1, 12, 0, 0, 0, time.UTC)
 	gone := published(newer)

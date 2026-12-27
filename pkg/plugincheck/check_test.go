@@ -297,6 +297,12 @@ func TestWhatCannotBeReadIsSaid(t *testing.T) {
 	})
 }
 
+func TestAFileNamedUIIsNoUI(t *testing.T) {
+	plugin := files()
+	plugin["ui"] = "not a folder\n"
+	require.Empty(t, rules(check(t, plugincheck.Options{Dir: write(t, plugin), Quick: true})))
+}
+
 // A word in the build script is not a run of the typecheck script.
 func TestOnlyABuildThatRunsTheTypecheckLeavesItOut(t *testing.T) {
 	said := filepath.Join(t.TempDir(), "said")
