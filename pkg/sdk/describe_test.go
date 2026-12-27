@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/plugin-sdk/internal/testutil"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	"github.com/omniviewdev/plugin-sdk/pkg/credential"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -77,6 +78,8 @@ func TestDescribeHelperProcess(t *testing.T) {
 		sdk.RegisterResourcePlugin(p, featureProvider{traits: []resourcev2.Feature{
 			"bestEffortUpdates", resourcev2.FeatureHealth,
 		}})
+	case "actions":
+		sdk.RegisterResourcePlugin(p, acting(t))
 	}
 	p.Serve()
 	// The test runner's own output is not the plugin's.
@@ -106,6 +109,63 @@ type featureProvider struct {
 
 func (f featureProvider) Features(context.Context) (resourcev2.FeatureSet, error) {
 	return resourcev2.FeatureSet{Traits: f.traits}, f.err
+}
+
+// acting is a controller with an action of its connections.
+func acting(t *testing.T) resourcev2.Provider {
+	controller, err := resourcev2.NewController(resourcev2.Config[struct{}]{
+		Catalog: func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+			touched()
+			return resourcev2.Catalog{}, nil
+		},
+		ConnectionActions: &resourcev2.ConnectionActionRegistration[struct{}]{
+			Actions: []sdkaction.Descriptor{{
+				ID: "drain", Label: "Drain", Description: "Drains a node.", Icon: "server",
+				Scope: sdkaction.ScopeConnection, Effect: sdkaction.EffectRead,
+				ParamsSchema: &sdkaction.Schema{
+					Properties: map[string]sdkaction.SchemaProperty{
+						"uid": {Type: sdkaction.SchemaString}, "name": {Type: sdkaction.SchemaString},
+						"seconds": {Type: sdkaction.SchemaInteger},
+					},
+					Required: []string{"name"},
+				},
+			}},
+			Action: func(context.Context, *struct{}, resourcev2.ActionRequest) (resourcev2.Value, error) {
+				touched()
+				return resourcev2.Value{}, nil
+			},
+		},
+	})
+	require.NoError(t, err)
+	return controller
+}
+
+// The declared actions are sent only to a reader that asks: one that reads the document strictly and does not know the
+// member is sent it as before.
+func TestDescribeListsActionsOnlyWhenAsked(t *testing.T) {
+	asked := sdk.DescribeActionsEnvironment + "=1"
+	var stdout bytes.Buffer
+	require.NoError(t, describeAs(t, &stdout, describeFault+"=actions"))
+	require.NotContains(t, stdout.String(), `"actions"`)
+
+	stdout.Reset()
+	require.NoError(t, describeAs(t, &stdout, describeFault+"=actions", asked))
+	described, err := contract.ParseDescribe(stdout.Bytes())
+	require.NoError(t, err)
+	require.Equal(t, &[]contract.DescribedAction{{
+		ID: "drain", Params: []string{"name", "seconds", "uid"}, Text: []string{"name", "uid"},
+		Required: []string{"name"},
+	}}, described.Actions)
+
+	// A plugin that declares none says so; a provider that cannot say leaves the member out.
+	stdout.Reset()
+	require.NoError(t, describeAs(t, &stdout, asked))
+	described, err = contract.ParseDescribe(stdout.Bytes())
+	require.NoError(t, err)
+	require.Equal(t, &[]contract.DescribedAction{}, described.Actions)
+	stdout.Reset()
+	require.NoError(t, describeAs(t, &stdout, describeFault+"=legacy", asked))
+	require.NotContains(t, stdout.String(), `"actions"`)
 }
 
 // describeAs runs the fixture plugin in a child with the variables set, and gives what it wrote and how it ended.

@@ -51,7 +51,11 @@ func TestCheckSaysAllThatItFindsInOneDocument(t *testing.T) {
 	require.NoError(t, os.WriteFile("notes/ui/pnpm-lock.yaml", []byte("lockfileVersion: '9.0'\n"), 0o600))
 	status, out, diagnostics = run(t, "check", "notes", "--quick", "--format", "json")
 	require.Zero(t, status, diagnostics)
-	require.Equal(t, "unverified", document(t, schema, out)["verdict"])
+	report = document(t, schema, out)
+	require.Equal(t, "unverified", report["verdict"])
+	require.Equal(t, []any{"offers (--quick builds no UI)"}, report["notCompared"])
+	_, out, _ = run(t, "check", "notes", "--quick")
+	require.Regexp(t, `(?m)^not compared: offers \(--quick builds no UI\)$`, out)
 
 	status, out, _ = run(t, "check", "notes", "--quick", "--publish", "--format", "json")
 	require.Equal(t, 1, status)

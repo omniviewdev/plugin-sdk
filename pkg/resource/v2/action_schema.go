@@ -346,6 +346,12 @@ func (c *Controller[T]) GetActions(ctx context.Context, route AccessRoute, typ s
 	return mergeScopedActionDescriptors(registrations)
 }
 
+// DeclaredConnectionActions are the actions of Config.ConnectionActions, as GetActions gives them for a connection. A
+// description of the plugin lists them: it needs no connection and calls no handler.
+func (c *Controller[T]) DeclaredConnectionActions() []sdkaction.Descriptor {
+	return declaredActions(c.connectionActions)
+}
+
 // declaredActions is an owned copy of the descriptors of a connection or plugin
 // registration: empty, never nil, when the controller declares none.
 func declaredActions[T any](registration *Registration[T]) []sdkaction.Descriptor {

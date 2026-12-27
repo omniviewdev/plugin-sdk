@@ -126,7 +126,7 @@ func (c *checker) runScripts(ctx context.Context, manifest *packageJSON, data []
 				"The build ended well and wrote no new dist/ui-facts.json: what is there is of an earlier build.")
 			continue
 		default:
-			c.uiBuilt = true
+			c.uiBuilt, c.builtAt = true, start
 			continue
 		}
 		c.scriptFailed(script, said)

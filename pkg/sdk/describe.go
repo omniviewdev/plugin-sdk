@@ -9,6 +9,7 @@ import (
 	"slices"
 
 	logging "github.com/omniviewdev/plugin-sdk/log"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	rp "github.com/omniviewdev/plugin-sdk/pkg/resource/v2/plugin"
@@ -23,6 +24,10 @@ import (
 // tool reads from it what the binary serves. A plugin's main does nothing for it, but must not write to standard
 // output itself.
 const DescribeEnvironment = "OMNIVIEW_DESCRIBE"
+
+// DescribeActionsEnvironment names the variable that, with the value "1" beside DescribeEnvironment, asks for the
+// declared actions of the plugin's connections too. A reader that does not set it is sent the document without them.
+const DescribeActionsEnvironment = "OMNIVIEW_DESCRIBE_ACTIONS"
 
 // magicCookieKey is the variable that a host sets when it starts a plugin (see HandshakeConfig): its presence says that
 // the run is a plugin's and not a description, whatever else the host's environment holds.
@@ -41,6 +46,34 @@ func (p *Plugin) describeAndReturn() {
 			logging.String("error_type", errclass.Classify(err).ErrorType))
 		os.Exit(1)
 	}
+}
+
+// declaredActions are the actions of the plugin's connections as they are declared, with no handler called; nil when
+// the resource provider does not say them.
+func (p *Plugin) declaredActions() *[]contract.DescribedAction {
+	listed := []contract.DescribedAction{}
+	resource, managed := p.pluginMap[capability.Resource.String()].(*rp.GRPCPlugin)
+	if !managed {
+		return &listed
+	}
+	declarer, declares := resource.Impl.(interface{ DeclaredConnectionActions() []sdkaction.Descriptor })
+	if !declares {
+		return nil
+	}
+	for _, descriptor := range declarer.DeclaredConnectionActions() {
+		described := contract.DescribedAction{ID: descriptor.ID, Params: nil, Text: nil, Required: nil}
+		if schema := descriptor.ParamsSchema; schema != nil {
+			described.Params = slices.Sorted(maps.Keys(schema.Properties))
+			for _, name := range described.Params {
+				if schema.Properties[name].Type == sdkaction.SchemaString {
+					described.Text = append(described.Text, name)
+				}
+			}
+			described.Required = schema.Required
+		}
+		listed = append(listed, described)
+	}
+	return &listed
 }
 
 // describeTo writes what was registered: the plugin's id, the capabilities of the plugin map and the traits of its
@@ -67,7 +100,15 @@ func (p *Plugin) describeTo(ctx context.Context, out io.Writer) error {
 		slices.Sort(described.Traits.Resource)
 		described.Traits.Resource = slices.Compact(described.Traits.Resource)
 	}
+	if os.Getenv(DescribeActionsEnvironment) == "1" {
+		described.Actions = p.declaredActions()
+	}
 	document, err := contract.MarshalDescribe(described)
+	if described.Actions != nil && (err != nil || len(document) > contract.MaxDescribeBytes) {
+		// Actions that no description can hold are left out, and the plugin is described as before.
+		described.Actions = nil
+		document, err = contract.MarshalDescribe(described)
+	}
 	if err != nil {
 		return err
 	}

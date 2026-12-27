@@ -114,6 +114,9 @@ func checkText(report plugincheck.Report) string {
 		out.WriteByte('\n')
 	}
 	skipped := writeUnrun(&out, report.Stages)
+	for _, what := range report.NotCompared {
+		fmt.Fprintf(&out, "not compared: %s\n", printable(what))
+	}
 	fmt.Fprintf(&out, "%s · %s, %s", report.Verdict, counted(report.Errors(), "error"),
 		counted(report.Warnings(), "warning"))
 	if skipped > 0 {

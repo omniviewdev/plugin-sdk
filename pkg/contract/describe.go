@@ -12,6 +12,9 @@ const (
 
 	maxDescribedCapabilities = 64
 	maxDescribedTraits       = 256
+	maxDescribedActions      = 256
+	maxDescribedParams       = 64
+	maxDescribedName         = 128
 )
 
 // DescribeTraits are the traits a binary states, by the surface that has them.
@@ -26,6 +29,19 @@ type Describe struct {
 	ID           string         `json:"id"`
 	Capabilities []string       `json:"capabilities"`
 	Traits       DescribeTraits `json:"traits"`
+	// Actions are the actions of the plugin's own connections that it declares. It is absent where the reader did not
+	// ask for them and from an SDK that does not list them: a document is read strictly, so a reader is only sent what
+	// it asked for.
+	Actions *[]DescribedAction `json:"actions,omitempty"`
+}
+
+// DescribedAction is one declared action: its id and the parameters it takes. Text are those that are strings, which
+// are the ones a host can fill.
+type DescribedAction struct {
+	ID       string   `json:"id"`
+	Params   []string `json:"params"`
+	Text     []string `json:"text"`
+	Required []string `json:"required"`
 }
 
 // ParseDescribe reads a describe document, which a binary that is not trusted printed: through MaxDescribeBytes, with
@@ -45,6 +61,8 @@ func ParseDescribe(data []byte) (Describe, error) {
 		return Describe{}, invalid("a capability is not a name, or is there twice")
 	case !distinctNames(described.Traits.Resource):
 		return Describe{}, invalid("a trait is not a name, or is there twice")
+	case described.Actions != nil && !describedActions(*described.Actions):
+		return Describe{}, invalid("an action or a parameter of one is not a name, or is there twice")
 	}
 	return described, nil
 }
@@ -58,6 +76,21 @@ func MarshalDescribe(described Describe) ([]byte, error) {
 	if described.Traits.Resource == nil {
 		described.Traits.Resource = []string{}
 	}
+	if described.Actions != nil {
+		actions := slices.Clone(*described.Actions)
+		for i := range actions {
+			a := &actions[i]
+			for _, list := range []*[]string{&a.Params, &a.Text, &a.Required} {
+				if *list == nil {
+					*list = []string{}
+				}
+			}
+		}
+		if actions == nil {
+			actions = []DescribedAction{}
+		}
+		described.Actions = &actions
+	}
 	data, err := marshal(described)
 	if err != nil {
 		return nil, err
@@ -66,6 +99,28 @@ func MarshalDescribe(described Describe) ([]byte, error) {
 		return nil, err
 	}
 	return data, nil
+}
+
+// describedActions is whether the actions and their parameters are fit to be shown, each there once.
+func describedActions(actions []DescribedAction) bool {
+	if len(actions) > maxDescribedActions {
+		return false
+	}
+	ids := make(map[string]bool, len(actions))
+	for _, a := range actions {
+		if !printableASCII(a.ID, maxDescribedName) || a.ID == "" || ids[a.ID] {
+			return false
+		}
+		ids[a.ID] = true
+		for _, list := range [][]string{a.Params, a.Text, a.Required} {
+			if len(list) > maxDescribedParams || slices.ContainsFunc(list, func(name string) bool {
+				return name == "" || !printableASCII(name, maxDescribedName)
+			}) {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // distinctNames is whether each is a name of the characters of a capability or a trait, and none is there twice.
