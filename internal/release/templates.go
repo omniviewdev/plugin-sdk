@@ -7,21 +7,34 @@ import (
 	"io"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
+
+	"github.com/omniviewdev/plugin-sdk/internal/childproc"
 )
 
-// A release names, in the templates that ov plugin new writes from, the newest Omniview packages of their line, so that
-// a new plugin of the released ov does not start behind.
+// The templates that ov plugin new writes from name a version of the Omniview packages. A release is refused when that
+// version would give a new plugin something broken: it is not on npm, it is old, or the newest app build does not fit
+// what a plugin made with it uses. Being behind the newest version is only said: the packages are published daily.
 
 const (
 	// templatePins is the package.json of the UI template.
 	templatePins = "templates/ui/ui/package.json"
+	// templateCheck makes a plugin from the template, builds it and, with --app, asks whether an app build fits it.
+	templateCheck = "hack/templates-check.sh"
 
-	// npmDeadline is how long npm has to answer for one package.
+	day = 24 * time.Hour
+	// maxPinAge is how old the version that the template pins may be.
+	maxPinAge = 30 * day
+	// npmDeadline is how long npm has to answer for one package, and fitDeadline how long the check of the template
+	// has, which installs and builds a plugin.
 	npmDeadline = time.Minute
-	// maxNPMOutput bounds what is read of an answer: the dist-tags of a package are far smaller.
-	maxNPMOutput = 64 << 10
+	fitDeadline = 10 * time.Minute
+	// maxNPMOutput bounds what is read of an answer: the list of the versions of a package grows with every publish.
+	maxNPMOutput = 16 << 20
+	// maxFitOutput is how much of the end of a failed check is shown.
+	maxFitOutput = 4 << 10
 
 	// The dist-tags that a line of the packages is published under.
 	lineStable  = "latest"
@@ -39,104 +52,212 @@ var firstStableLine = version{major: 0, minor: 37, patch: 0}
 //nolint:gochecknoglobals // A fixed list.
 var pinnedPackages = []string{"@omniviewdev/kit", "@omniviewdev/runtime", "@omniviewdev/vite-plugin"}
 
-// pins is what a release has to do about the pins of the template.
+// runtimePackage is the one that holds the contract index of the app build it was published with.
+const runtimePackage = "@omniviewdev/runtime"
+
+// pins is what a release says and does about the version that the template pins.
 type pins struct {
-	line    string
+	// version is the one the template pins once the release has done what it does: with --write, the newest.
 	version string
-	// old names the pins that are not version, as package@pin; empty when the template is up to date.
+	// old names the pins that --write replaces, as package@pin.
 	old []string
+	// note says how the pin stands to the newest of its line, when they differ.
+	note string
+	// app is the version of the runtime whose app build the template was checked against.
+	app string
 	// updated is the package.json with every pin at version, and mode the mode of the file.
 	updated []byte
 	mode    os.FileMode
 }
 
-// checkPins reads the pins of the template and asks npm for the newest version of their line. Whatever cannot be
-// known is a refusal: a release never guesses that the template is up to date.
+// checkPins reads the version that the template pins, asks npm about it and checks a plugin made with it against the
+// newest app build. Whatever cannot be known is a refusal.
 func checkPins(ctx context.Context, opts Options, tools ProtoTools) (pins, error) {
-	line, newest, err := newestLine(ctx, opts.Dir, tools)
+	found, pinned, err := readPins(opts.Dir)
 	if err != nil {
 		return pins{}, err
 	}
-	tree, err := os.OpenRoot(opts.Dir)
-	if err != nil {
-		return pins{}, refuse(ReasonPins, "%s cannot be read", templatePins)
+	published := make([]npmPackage, len(pinnedPackages))
+	for i, name := range pinnedPackages {
+		if published[i], err = npmView(ctx, opts.Dir, name, tools); err != nil {
+			return pins{}, refuse(ReasonPins, "what npm holds of %s is not known: %v", name, err)
+		}
 	}
-	defer tree.Close()
-	info, err := tree.Lstat(templatePins)
-	if err != nil || !info.Mode().IsRegular() {
-		return pins{}, refuse(ReasonPins, "%s is not there as a regular file", templatePins)
+	line, newest, differ := newestLine(published)
+
+	found.version = pinned
+	switch {
+	case opts.Write && differ != "":
+		return pins{}, refuse(ReasonPins, "--write cannot bring the template up to date: %s", differ)
+	case opts.Write:
+		found.version = newest
+	case differ != "":
+		found.note = differ
+	case newest != pinned:
+		found.note = "the newest of the " + line + " line is " + newest + " (--write moves the template to it)"
+		if older(newest, pinned) {
+			found.note = "the " + line + " tag of npm names the older " + newest + " (--write goes back to it)"
+		}
 	}
-	data, err := readBounded(tree, templatePins)
-	if err != nil {
+	found.move(pinned)
+
+	now := opts.Now
+	if now.IsZero() {
+		now = time.Now()
+	}
+	for i, name := range pinnedPackages {
+		if !slices.Contains(published[i].Versions, found.version) {
+			return pins{}, refuse(ReasonPins, "%s@%s, which the template would pin, is not on npm", name, found.version)
+		}
+		since, known := published[i].Time[found.version]
+		switch {
+		case !known:
+			return pins{}, refuse(ReasonPins, "npm does not say when %s@%s was published", name, found.version)
+		case now.Sub(since) > maxPinAge:
+			return pins{}, refuse(ReasonPins, "%s@%s, published %s, is more than %d days old: run with --write and merge it",
+				name, found.version, since.UTC().Format(time.DateOnly), int(maxPinAge/day))
+		}
+	}
+
+	// The newest app build of the line is the one that the newest runtime was published with.
+	runtime := published[slices.Index(pinnedPackages, runtimePackage)]
+	found.app = runtime.Tags[line]
+	if _, ok := parseVersion(found.app); !ok {
+		return pins{}, refuse(ReasonPins, "npm names no %s of %s to check the template against", line, runtimePackage)
+	}
+	if err = checkFit(ctx, opts.Dir, found, tools); err != nil {
 		return pins{}, err
-	}
-	found := pins{line: line, version: newest, updated: data, mode: info.Mode().Perm()}
-	for _, name := range pinnedPackages {
-		// The file is edited where the pin stands, so that nothing else of it changes.
-		pin := regexp.MustCompile(`("` + regexp.QuoteMeta(name) + `":\s*")([^"]*)"`)
-		matches := pin.FindAllSubmatch(found.updated, -1)
-		if len(matches) != 1 {
-			return pins{}, refuse(ReasonPins, "%s does not pin %s exactly once", templatePins, name)
-		}
-		if current := string(matches[0][2]); current != newest {
-			found.old = append(found.old, name+"@"+current)
-			found.updated = pin.ReplaceAll(found.updated, []byte("${1}"+newest+`"`))
-		}
 	}
 	return found, nil
 }
 
-// newestLine is the line that the template follows, latest once all three packages have a stable release under it that
-// is at least firstStableLine and nightly until then, and the version that all three have on that line.
-func newestLine(ctx context.Context, dir string, tools ProtoTools) (string, string, error) {
-	tags := make([]map[string]string, len(pinnedPackages))
-	line := lineStable
-	for i, name := range pinnedPackages {
-		var err error
-		if tags[i], err = distTags(ctx, dir, name, tools); err != nil {
-			return "", "", refuse(ReasonPins, "the newest version of %s is not known: %v", name, err)
+// readPins reads the package.json of the template and the one version that it pins the three packages at.
+func readPins(dir string) (pins, string, error) {
+	tree, err := os.OpenRoot(dir)
+	if err != nil {
+		return pins{}, "", refuse(ReasonPins, "%s cannot be read", templatePins)
+	}
+	defer tree.Close()
+	info, err := tree.Lstat(templatePins)
+	if err != nil || !info.Mode().IsRegular() {
+		return pins{}, "", refuse(ReasonPins, "%s is not there as a regular file", templatePins)
+	}
+	data, err := readBounded(tree, templatePins)
+	if err != nil {
+		return pins{}, "", err
+	}
+	pinned := ""
+	for _, name := range pinnedPackages {
+		matches := pinOf(name).FindAllSubmatch(data, -1)
+		if len(matches) != 1 {
+			return pins{}, "", refuse(ReasonPins, "%s does not pin %s exactly once", templatePins, name)
 		}
-		stable, ok := parseVersion(tags[i][lineStable])
+		current := string(matches[0][2])
+		if _, ok := parseVersion(current); !ok || strings.HasPrefix(current, "v") || pinned != "" && current != pinned {
+			return pins{}, "", refuse(ReasonPins, "%s does not pin the three packages at one exact version", templatePins)
+		}
+		pinned = current
+	}
+	return pins{updated: data, mode: info.Mode().Perm()}, pinned, nil
+}
+
+// pinOf finds the pin of a package where it stands, so that the file is edited and nothing else of it changes.
+func pinOf(name string) *regexp.Regexp {
+	return regexp.MustCompile(`("` + regexp.QuoteMeta(name) + `":\s*")([^"]*)"`)
+}
+
+// move puts version in the place of pinned in the file, and remembers what it replaced.
+func (p *pins) move(pinned string) {
+	if p.version == pinned {
+		return
+	}
+	for _, name := range pinnedPackages {
+		p.old = append(p.old, name+"@"+pinned)
+		p.updated = pinOf(name).ReplaceAll(p.updated, []byte("${1}"+p.version+`"`))
+	}
+}
+
+// older is whether the version a is below b. Both were read as versions.
+func older(a, b string) bool {
+	first, _ := parseVersion(a)
+	second, _ := parseVersion(b)
+	return first.compare(second) < 0
+}
+
+// newestLine is the line that the template follows, latest once all three packages have a stable release under it that
+// is at least firstStableLine and nightly until then, and the version that all three have on that line. When they do
+// not have one there, the third answer says so and the version is empty.
+func newestLine(published []npmPackage) (string, string, string) {
+	line := lineStable
+	for _, p := range published {
+		stable, ok := parseVersion(p.Tags[lineStable])
 		if !ok || len(stable.pre) > 0 || stable.compare(firstStableLine) < 0 {
 			line = lineNightly
 		}
 	}
-	newest := tags[0][line]
-	answers := make([]string, len(pinnedPackages))
+	newest := published[0].Tags[line]
+	answers := make([]string, len(published))
 	same := true
-	for i, name := range pinnedPackages {
-		text := tags[i][line]
+	for i, p := range published {
+		text := p.Tags[line]
 		// Only a version goes into the file.
 		if _, ok := parseVersion(text); !ok || strings.HasPrefix(text, "v") {
-			return "", "", refuse(ReasonPins, "the newest version of %s is not known: npm names none under %s", name, line)
+			return line, "", "npm names no version of " + pinnedPackages[i] + " under " + line
 		}
-		answers[i], same = name+"@"+text, same && text == newest
+		answers[i], same = pinnedPackages[i]+"@"+text, same && text == newest
 	}
 	if !same {
-		return "", "", refuse(ReasonPins, "the three packages differ under %s on npm (%s): a publish may be under way",
-			line, strings.Join(answers, ", "))
+		return line, "", "the three packages differ under " + line + " on npm (" + strings.Join(answers, ", ") +
+			"): a publish may be under way"
 	}
-	return line, newest, nil
+	return line, newest, ""
 }
 
-// distTags is what npm view says are the dist-tags of a package.
-func distTags(ctx context.Context, dir, name string, tools ProtoTools) (map[string]string, error) {
+// npmPackage is what npm view says of a package.
+type npmPackage struct {
+	Tags     map[string]string    `json:"dist-tags"`
+	Versions []string             `json:"versions"`
+	Time     map[string]time.Time `json:"time"`
+}
+
+func npmView(ctx context.Context, dir, name string, tools ProtoTools) (npmPackage, error) {
+	var none npmPackage
 	if !tools.Found("npm") {
-		return nil, errors.New("npm is not installed")
+		return none, errors.New("npm is not installed")
 	}
 	ctx, cancel := context.WithTimeout(ctx, npmDeadline)
 	defer cancel()
 	out := &bounded{limit: maxNPMOutput}
 	// Warnings would stand in the output beside the answer.
-	if err := tools.Run(ctx, dir, out, "npm", "view", name, "dist-tags", "--json", "--loglevel=error"); err != nil {
-		return nil, errors.New("npm view failed: " + err.Error())
+	err := tools.Run(ctx, dir, out, "npm", "view", name, "dist-tags", "versions", "time", "--json", "--loglevel=error")
+	if err != nil {
+		return none, errors.New("npm view failed: " + err.Error())
 	}
-	start := strings.IndexByte(out.held.String(), '{')
-	var tags map[string]string
-	if start < 0 || json.NewDecoder(strings.NewReader(out.held.String()[start:])).Decode(&tags) != nil {
-		return nil, errors.New("npm view gave no dist-tags")
+	answer := out.held.String()
+	start := strings.IndexByte(answer, '{')
+	var found npmPackage
+	if start < 0 || json.NewDecoder(strings.NewReader(answer[start:])).Decode(&found) != nil || found.Tags == nil {
+		return none, errors.New("npm view gave no answer that can be read")
 	}
-	return tags, nil
+	return found, nil
+}
+
+// checkFit makes a plugin from the template at the version of the release and asks whether the app build of the newest
+// runtime has everything that the plugin uses.
+func checkFit(ctx context.Context, dir string, template pins, tools ProtoTools) error {
+	ctx, cancel := context.WithTimeout(ctx, fitDeadline)
+	defer cancel()
+	args := []string{templateCheck, "--app", template.app}
+	if len(template.old) > 0 {
+		args = append(args, "--pins", template.version)
+	}
+	out := &childproc.Tail{Limit: maxFitOutput}
+	if err := tools.Run(ctx, dir, out, "bash", args...); err != nil {
+		return refuse(ReasonPins,
+			"a plugin made from the template with %s does not install, build or fit the app build of %s@%s (%v):\n%s",
+			template.version, runtimePackage, template.app, err, out.Bytes())
+	}
+	return nil
 }
 
 // bounded keeps what is written to it up to its limit and refuses more.

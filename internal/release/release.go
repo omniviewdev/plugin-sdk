@@ -6,7 +6,8 @@
 // CHANGELOG.md and moves the package versions of the templates to the newest of their line, and, with --index-out,
 // writes the stamped index to a path that the caller names. It never commits, never tags and never pushes: it prints
 // the annotated `git tag` and `git push` commands for the person who cuts the tag. It reads no credential and no
-// environment other than git's own, and talks to the network only through `git fetch` and `npm view`.
+// environment other than git's own, and talks to the network through `git fetch`, `npm view` and the check of the
+// templates (hack/templates-check.sh), which installs a plugin from npm.
 package release
 
 import (
@@ -37,7 +38,7 @@ const (
 	ReasonMajorMoved  Reason = "major-moved"   // A surface major moved and the version does not break.
 	ReasonCheck       Reason = "check"         // The proto check fails against the latest tag.
 	ReasonPath        Reason = "path"          // A file that the release would write is not one that it may write.
-	ReasonPins        Reason = "pins"          // The templates do not pin the newest packages, or that is not known.
+	ReasonPins        Reason = "pins"          // What the templates pin is gone, old, unfit or unknown.
 )
 
 // RefusalError is the error of a release that was refused. Its message says what to change; it holds no file content.
@@ -76,6 +77,8 @@ type Options struct {
 	Date string
 	// NoFetch skips `git fetch`, for a tree that is offline.
 	NoFetch bool
+	// Now is the time the age of the templates' packages is counted to; zero is the clock.
+	Now time.Time
 	// Stdout receives what the release says.
 	Stdout io.Writer
 }
@@ -95,6 +98,10 @@ type Plan struct {
 	InChangelog bool
 	// Pinned is the version that the templates pin, or that --write moved them to.
 	Pinned string
+	// PinNote says how that version stands to the newest of its line, when they differ.
+	PinNote string
+	// CheckedAgainst is the version of the runtime whose app build a plugin of the template was checked against.
+	CheckedAgainst string
 	// MovedPins names the pins that --write replaced, as package@version; a release with such is not yet clear to tag.
 	MovedPins   []string
 	TagCommand  string
@@ -109,9 +116,9 @@ const documentMode = 0o644
 // Run checks the release in this order, stopping at the first refusal, and each check only reads: the version; a clean
 // tree; the branch main; origin/main fetched and the tree exactly at it; where the stamped index would go; the latest
 // release tag, and the version above it; a major that moved since the latest tag needing a breaking version; the
-// package versions of the templates against npm; then the whole proto check (lint, breaking, contract rules, apidiff)
-// against the latest tag, in which a tool that is missing or fails is a refusal. Only then does it build the section,
-// write what --write asks for and say what it did.
+// package version of the templates (on npm, not too old, and fitting the newest app build); then the whole proto check
+// (lint, breaking, contract rules, apidiff) against the latest tag, in which a tool that is missing or fails is a
+// refusal. Only then does it build the section, write what --write asks for and say what it did.
 func Run(ctx context.Context, opts Options, tools ProtoTools) (Plan, error) {
 	target, ok := parseVersion(opts.Version)
 	if !ok {
@@ -157,12 +164,11 @@ func Run(ctx context.Context, opts Options, tools ProtoTools) (Plan, error) {
 	if err != nil {
 		return Plan{}, err
 	}
-	plan.Pinned = template.version
+	plan.Pinned, plan.PinNote, plan.CheckedAgainst = template.version, template.note, template.app
 	// An index is of the commit that is tagged, and pins that --write moves are not in this one.
-	if len(template.old) > 0 && (!opts.Write || opts.IndexOut != "") {
+	if len(template.old) > 0 && opts.IndexOut != "" {
 		return Plan{}, refuse(ReasonPins,
-			"%s pins %s, and the newest of the %s line is %s: run with --write (without --index-out) and merge it",
-			templatePins, strings.Join(template.old, ", "), template.line, template.version)
+			"--write moves %s to %s: merge that first, then ask for the index", templatePins, template.version)
 	}
 	var report strings.Builder
 	if err = ProtoCheck(ctx, ProtoOptions{Dir: opts.Dir, Previous: plan.Latest, Stdout: &report}, tools); err != nil {
@@ -322,7 +328,12 @@ func say(opts Options, plan Plan, report string) {
 	}
 	_, _ = fmt.Fprintf(out, "  commit        %s (%s)\n", plan.Commit, originMain)
 	_, _ = fmt.Fprintf(out, "  proto check   passes against %s\n", plan.Latest)
-	_, _ = fmt.Fprintf(out, "  templates     pin %s\n", plan.Pinned)
+	note := plan.PinNote
+	if note != "" {
+		note = "; " + note
+	}
+	_, _ = fmt.Fprintf(out, "  templates     pin %s, which fits the app build of %s@%s%s\n",
+		plan.Pinned, runtimePackage, plan.CheckedAgainst, note)
 	if plan.NoBaseline {
 		_, _ = fmt.Fprintf(out, "  snapshots     %s holds none: every surface is new\n", plan.Previous)
 	}

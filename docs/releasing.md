@@ -46,8 +46,8 @@ A dry run (no flag) prints what it would do and changes nothing: no file, no ref
    that does not break. The breaking level is the major from 1.0.0 and the minor in 0.x, as semver has it for the SDK
    today: a moved major needs at least the next minor. This is always judged against the latest tag; `--previous` only
    names the tag that the CHANGELOG section compares with and cannot make a moved major pass;
-8. a UI template that does not pin the newest packages (see [The UI template](#the-ui-template)), or an `npm` that
-   does not say what the newest are;
+8. a UI template whose pinned version is gone, old or does not fit the newest app build (see
+   [The UI template](#the-ui-template)), or an `npm` that does not say what it holds;
 9. the whole `proto-check` against the latest tag, before anything is written or printed: a new lint finding, a wire
    break, a failing contract rule, or a `buf`, `apidiff` or `git` that is missing or does not run. Run
    `hack/proto-check.sh` for the report;
@@ -87,12 +87,16 @@ artifact to attach to the release.
 ## The UI template
 
 `templates/ui`, which `ov plugin new` writes from, pins `@omniviewdev/kit`, `@omniviewdev/runtime` and
-`@omniviewdev/vite-plugin` at one exact version: the newest of their line. The line is npm `latest` once all three have
-a stable release of 0.37.0 or newer under it, and `nightly` until then.
+`@omniviewdev/vite-plugin` at one exact version. The packages are published daily, so a pin that is behind does not stop a
+release. `hack/release.sh` refuses a tag when:
 
-`hack/release.sh` asks `npm view` for the three, also with `--no-fetch`, and refuses a tag when the template is behind,
-when the three differ on the line (a publish is under way), and when npm does not answer. `--write` sets the three pins
-and changes nothing else of the file. CI then installs, type-checks, tests and builds a new plugin with them
-(`hack/templates-check.sh`), so merge that pull request and cut the tag before the next nightly is published.
+- the pinned version is not on npm;
+- it was published more than 30 days ago;
+- a new plugin made with it does not install, type-check, test and build, or uses something that the app build of the
+  newest `@omniviewdev/runtime` does not have (`hack/templates-check.sh --app`, which needs Go, Node and pnpm);
+- `npm` does not say what it holds.
 
-When the line first becomes `latest`, take "nightly" out of `templates/ui/README.md`.
+Otherwise it prints one line, which says when the pin is behind. `--write` brings the three pins to the newest of their
+line, checks a plugin made with that version first, and changes nothing else of the file. Merge that through a pull
+request. The line is npm `latest` once all three have a stable release of 0.37.0 or newer under it, and `nightly` until
+then. When it first becomes `latest`, take "nightly" out of `templates/ui/README.md`.
