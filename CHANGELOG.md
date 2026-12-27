@@ -3,6 +3,31 @@
 The contract changes of each release of the SDK, from the snapshots of its surfaces (pkg/contract/snapshots).
 Written by hack/release.sh; do not edit a section by hand.
 
+## v0.79.0 - 2026-12-27
+
+### Contract changes
+
+No contract changes.
+
+## Notes for plugin authors: v0.79.0
+
+No surface changed, and nothing has to change in a plugin.
+
+### `ov plugin new`
+
+- `ov plugin new <id>` writes a plugin that is only UI, from `templates/ui`, and installs its packages. See [start a
+  plugin](docs/ov.md#start-a-plugin).
+- No release holds `ov` files yet, and `go install …@latest` cannot install it: build it from a clone, or hold it as a
+  tool of the plugin. See [installing `ov`](docs/ov.md#install).
+
+### `ov plugin verify` says which way a plugin does not fit
+
+- The first line says whether the plugin needs a newer Omniview, is for an older one, or uses something that the host
+  does not have, with the surface or item that decides it.
+- **For readers of `omniview.verify-report/v1`:** the report has a new member, `fit`. It is optional in the schema, but a
+  validator that holds the schema of an earlier release refuses a report that has it. Take the schema of this release.
+- A host refuses a plugin on `fit` (`contract.Fit.Refuses`), not on the verdict.
+
 ## v0.78.0 - 2026-12-27
 
 ### Contract changes
