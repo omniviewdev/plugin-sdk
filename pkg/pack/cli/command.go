@@ -43,9 +43,19 @@ func exactly(n int) cobra.PositionalArgs {
 
 // failure is how a command fails: a source that a validator refused lists its findings and is invalid input, a file or
 // a program that cannot be used is a tool failure, and anything else is invalid input.
+// The usage of the flags that name a host, which pack and verify share.
+const (
+	hostUsage = "a host to check against: a @omniviewdev/runtime package or its dist/contract, or with --host-sdk " +
+		"the contract index folder of a host"
+	hostSDKUsage = "folder of the plugin-sdk module that the host pins, where --host does not hold it"
+)
+
 func failure(cmd *cobra.Command, err error) error {
 	if errors.Is(err, pack.ErrHostPair) {
 		return cliexit.Usage(err.Error())
+	}
+	if errors.Is(err, pack.ErrHostUnknown) {
+		return cliexit.Fail(cliexit.StatusFailure, "app", err.Error())
 	}
 	var refused *pack.InvalidError
 	if errors.As(err, &refused) {

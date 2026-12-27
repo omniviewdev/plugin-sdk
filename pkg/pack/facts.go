@@ -51,7 +51,8 @@ type Options struct {
 	// Version and ID, when set, are stamped into the packed files.
 	Version string
 	ID      string
-	// Host is a host's contract index folder and HostSDK the folder of the SDK module that host pins. Both or neither.
+	// Host is a host's contract index folder and HostSDK the folder of the SDK module that host pins. Host alone is a
+	// @omniviewdev/runtime package or its dist/contract, which hold both.
 	Host    string
 	HostSDK string
 	// FactsOnly writes Out/contract.json and no archive.
@@ -65,7 +66,7 @@ type Options struct {
 }
 
 // ErrHostPair says that one of a host's two folders was given without the other.
-var ErrHostPair = errors.New("pack: give both --host and --host-sdk, or neither")
+var ErrHostPair = errors.New("pack: --host-sdk goes with --host")
 
 // Result is what Build wrote.
 type Result struct {
@@ -123,8 +124,17 @@ type plugin struct {
 // compiles nothing and downloads nothing. A failure writes no archive.
 func Build(ctx context.Context, opts Options) (Result, error) {
 	opts.defaultTools()
-	if (opts.Host == "") != (opts.HostSDK == "") {
+	switch {
+	case opts.Host == "" && opts.HostSDK != "":
 		return Result{}, ErrHostPair
+	case opts.Host != "" && opts.HostSDK == "":
+		_, dir, err := hostAlone(opts.Host)
+		if err != nil {
+			return Result{}, err
+		}
+		opts.Host, opts.HostSDK = dir, filepath.Join(dir, "sdk")
+	case opts.Host != "":
+		opts.Host = contractFolder(opts.Host)
 	}
 	p, err := readPlugin(ctx, &opts)
 	if err != nil {

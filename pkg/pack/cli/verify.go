@@ -26,10 +26,10 @@ func verifyCommand() *cobra.Command {
 	command := &cobra.Command{
 		Use:   "verify <archive>",
 		Short: "Check a plugin archive, and with an app, whether the app offers what the plugin uses",
-		Long: "Check a plugin archive: its manifest, its data files and its contract.json, and with --app, or " +
-			"--host and --host-sdk, what the plugin uses against what that app offers. Nothing of the archive is " +
+		Long: "Check a plugin archive: its manifest, its data files and its contract.json, and with --app or " +
+			"--host, what the plugin uses against what that app offers. Nothing of the archive is " +
 			"extracted or executed. The exit status is 1 when the verdict is fail, and 5 when nothing is known of " +
-			"the app of --app.\n\nJSON follows " +
+			"the app of --app or --host.\n\nJSON follows " +
 			"https://omniview.dev/schema/contract/verify-report/v1.json.",
 		Args: exactly(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -71,8 +71,8 @@ func verifyCommand() *cobra.Command {
 		},
 	}
 	flags := command.Flags()
-	flags.StringVar(&opts.Host, "host", "", "contract index folder of a host to check against")
-	flags.StringVar(&opts.HostSDK, "host-sdk", "", "folder of the plugin-sdk module that the host pins")
+	flags.StringVar(&opts.Host, "host", "", hostUsage)
+	flags.StringVar(&opts.HostSDK, "host-sdk", "", hostSDKUsage)
 	flags.StringVar(&app, "app", "", "an app to check against: a version of @omniviewdev/runtime, such as 0.37.0, or "+
 		"a tag, such as nightly (needs npm)")
 	flags.StringVar(&format, "format", formatText, "text or json")
@@ -83,7 +83,10 @@ func verifyCommand() *cobra.Command {
 // verdict.
 func writeReport(w io.Writer, report contract.VerifyReport) error {
 	if words := report.Fit.Words(); words != "" {
-		if _, err := fmt.Fprintln(w, cliexit.SingleLine(words+": "+report.Reason)); err != nil {
+		if report.Reason != "" {
+			words += ": " + report.Reason
+		}
+		if _, err := fmt.Fprintln(w, cliexit.SingleLine(words)); err != nil {
 			return err
 		}
 	}

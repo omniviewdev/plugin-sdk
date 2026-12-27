@@ -78,7 +78,7 @@ func TestVerifyReportsAndExitsByItsVerdict(t *testing.T) {
 func TestCommandsRefuseBadUse(t *testing.T) {
 	for _, args := range [][]string{
 		{"describe"}, {"describe", "a", "b"}, {"pack", "extra"}, {"pack", "--nope"},
-		{"pack", "--host", "x"}, {"pack", "--host-sdk", "x"}, {"verify"}, {"verify", "a", "--host", "x"},
+		{"pack", "--host-sdk", "x"}, {"verify"},
 		{"verify", "a", "--host-sdk", "x"}, {"verify", "a", "--format", "yaml"},
 	} {
 		status, _, _ := run(t, args...)

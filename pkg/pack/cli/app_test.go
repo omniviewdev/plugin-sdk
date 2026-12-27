@@ -8,14 +8,15 @@ import (
 	"compress/gzip"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 )
 
-// runtimeBuild puts a stand-in for npm in front, which gives the runtime package of that version for whatever is asked
-// of it, and nothing for a name that starts with "no-". withSDK is a package that names its SDK.
-func runtimeBuild(t *testing.T, version, comparesAs string, withSDK bool) {
+// runtimeFiles are the files of the runtime package of that version that a check reads. withSDK is a package that names
+// its SDK.
+func runtimeFiles(t *testing.T, version, comparesAs string, withSDK bool) map[string]string {
 	t.Helper()
 	sdk, err := os.ReadFile(filepath.Join("..", "..", "contract", "index.json"))
 	require.NoError(t, err)
@@ -33,7 +34,28 @@ func runtimeBuild(t *testing.T, version, comparesAs string, withSDK bool) {
 		members["package/dist/contract/app.json"] = `{"comparesAs":"` + comparesAs + `"}`
 		members["package/dist/contract/sdk/pkg/contract/index.json"] = string(sdk)
 	}
+	return members
+}
+
+// runtimeFolder is that package unpacked, as npm leaves it in node_modules.
+func runtimeFolder(t *testing.T, version, comparesAs string, withSDK bool) string {
+	t.Helper()
+	dir := t.TempDir()
+	for name, body := range runtimeFiles(t, version, comparesAs, withSDK) {
+		path := filepath.Join(dir, filepath.FromSlash(strings.TrimPrefix(name, "package/")))
+		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o750))
+		require.NoError(t, os.WriteFile(path, []byte(body), 0o600))
+	}
+	return dir
+}
+
+// runtimeBuild puts a stand-in for npm in front, which gives the runtime package of that version for whatever is asked
+// of it, and nothing for a name that starts with "no-". withSDK is a package that names its SDK.
+func runtimeBuild(t *testing.T, version, comparesAs string, withSDK bool) {
+	t.Helper()
+	members := runtimeFiles(t, version, comparesAs, withSDK)
 	var out bytes.Buffer
+	var err error
 	zipped := gzip.NewWriter(&out)
 	entries := tar.NewWriter(zipped)
 	for name, body := range members {
@@ -127,5 +149,54 @@ func TestAnAppIsRefusedWhereItCannotBeUsed(t *testing.T) {
 		require.Equal(t, 2, status, "%v: %s", args, diagnostics)
 		require.Empty(t, out, "%v", args)
 		require.Contains(t, diagnostics, "--app", "%v", args)
+	}
+}
+
+// The runtime package holds the app's index and its SDK's, so --host alone names both: the package folder, or its
+// dist/contract.
+func TestHostAloneIsARuntimePackage(t *testing.T) {
+	archive := packedAsking(t, "0.37.0")
+	older := runtimeFolder(t, "0.0.0-nightly.1", "0.35.2", true)
+	for _, host := range []string{older, filepath.Join(older, "dist", "contract")} {
+		status, out, diagnostics := run(t, "verify", archive, "--host", host)
+		require.Equal(t, 1, status, diagnostics)
+		require.True(t, strings.HasPrefix(out, "needs a newer Omniview\n"), out)
+		require.Contains(t, out, "app.too-old error plugin.yaml")
+		require.Contains(t, out, "against host 0.0.0-nightly.1\nverdict: fail\n")
+	}
+
+	app := runtimeFolder(t, "0.37.0", "0.37.0", true)
+	status, out, diagnostics := run(t, "verify", archive, "--host", app)
+	require.Zero(t, status, diagnostics)
+	require.Contains(t, out, "against host 0.37.0\nverdict: pass\n")
+
+	dir := filepath.Join("..", "testdata", "data-only")
+	status, out, diagnostics = run(t, "pack", "--dir", dir, "--out", t.TempDir(), "--host", app)
+	require.Zero(t, status, diagnostics)
+	require.Contains(t, out, "data-only.tar.gz")
+}
+
+// Where --host alone does not say all of the app, nothing is said of the plugin.
+func TestHostAloneThatDoesNotSayTheAppIsNeverAVerdict(t *testing.T) {
+	archive := packedAsking(t, "0.37.0")
+	noSDK := runtimeFolder(t, "0.36.1", "", false)
+	other := runtimeFolder(t, "0.37.0", "0.37.0", true)
+	require.NoError(t, os.WriteFile(filepath.Join(other, "package.json"),
+		[]byte(`{"name":"@omniviewdev/runtime","version":"0.38.0"}`), 0o600))
+	for name, held := range map[string]struct{ host, says string }{
+		"a package from before it named its SDK": {noSDK, "give --host-sdk"},
+		"an index alone, as in a checkout":       {filepath.Join(noSDK, "dist", "contract"), "give --host-sdk"},
+		"a package of another build":             {other, "another build"},
+		"no such folder":                         {filepath.Join(noSDK, "absent"), "absent"},
+	} {
+		for _, args := range [][]string{
+			{"verify", archive, "--host", held.host},
+			{"pack", "--dir", filepath.Join("..", "testdata", "data-only"), "--out", t.TempDir(), "--host", held.host},
+		} {
+			status, out, diagnostics := run(t, args...)
+			require.Equal(t, 5, status, "%s %v: %s", name, args, diagnostics)
+			require.Empty(t, out, "%s %v", name, args)
+			require.Contains(t, diagnostics, held.says, "%s %v", name, args)
+		}
 	}
 }

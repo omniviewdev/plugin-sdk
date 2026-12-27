@@ -118,7 +118,8 @@ It writes `dist/<id>-<os>_<arch>.tar.gz` for each binary, or `dist/<id>.tar.gz` 
 | `--binaries` | Folder of `<os>_<arch>/plugin[.exe]`. |
 | `--ui`, `--out` | The built UI (`<dir>/ui/dist`) and the folder for the archives (`<dir>/dist`). |
 | `--version`, `--id` | Stamp a version or another id into the packed files. Build the binary and the UI with that id. |
-| `--host`, `--host-sdk` | Check against a host: its contract index folder and the `plugin-sdk` module folder it pins. Both or neither. |
+| `--host` | Check against a host: a `@omniviewdev/runtime` package folder or its `dist/contract`. With `--host-sdk`: the contract index folder of a host. |
+| `--host-sdk` | The `plugin-sdk` module folder that the host pins, where `--host` does not hold it: a checkout's index, or a package up to 0.36.0. |
 | `--facts-only` | Write `<out>/contract.json` and no archive. |
 | `--source-maps` | Pack source maps. Without it `pack` refuses a `*.map` file and a script or stylesheet with an inline `data:` map: anyone can download an archive, and a map holds your source. It does not look further: a map named `.json` or `.txt`, or inline in an `.html` file, is still packed. |
 
@@ -145,10 +146,13 @@ A registry has its own `min_ide_version` for each release. Give it the same valu
 
 ```sh
 ov plugin verify dist/example-linux_amd64.tar.gz
-ov plugin verify dist/example-linux_amd64.tar.gz --host <contractindex> --host-sdk <plugin-sdk module> --format json
+ov plugin verify dist/example-linux_amd64.tar.gz --host node_modules/@omniviewdev/runtime --format json
+ov plugin verify dist/example-linux_amd64.tar.gz --host <contractindex> --host-sdk <plugin-sdk module>
 ```
 
-`verify` reads the archive, or the folder of an unpacked one, once. It extracts nothing and executes nothing, so it can be run on an archive from anywhere. It checks the manifest, the theme, visual, check and agent files by the rules that a host has for an install, that the binary and `assets/` that the capabilities need are there, and that `contract.json` says what the archive holds: the plugin's id and version, the digest of the manifest and of the binary, and the SDK the binary was built with. With `--host` and `--host-sdk` (both or neither) it also checks that the host offers what the plugin uses. `--app <version or tag>` takes the two from that build's package instead (see [Which app](#which-app); `pack` has no such flag). Without either, the surfaces are not judged and the verdict is `unverified`.
+To ask about another app than the installed one, install its package beside it and name it: `npm i -D omniview-0.37@npm:@omniviewdev/runtime@0.37.0`, then `--host node_modules/omniview-0.37`. A runtime package holds the index of its app and of the SDK the app is built with, so `--host` alone is then enough, and no connection is opened. It is read as `--app` reads the package it fetches, `min_ide_version` included (`pack` does not look at that). A folder that does not hold the SDK, or a package whose contract calls itself by another version, is never a verdict: the exit status is 5.
+
+`verify` reads the archive, or the folder of an unpacked one, once. It extracts nothing and executes nothing, so it can be run on an archive from anywhere. It checks the manifest, the theme, visual, check and agent files by the rules that a host has for an install, that the binary and `assets/` that the capabilities need are there, and that `contract.json` says what the archive holds: the plugin's id and version, the digest of the manifest and of the binary, and the SDK the binary was built with. With `--host` it also checks that the host offers what the plugin uses. `--app <version or tag>` takes the two from that build's package instead (see [Which app](#which-app); `pack` has no such flag). Without either, the surfaces are not judged and the verdict is `unverified`.
 
 The exit status is 1 when the verdict is `fail` or the archive is not one that can be read, and 0 for `pass` and `unverified`. `--format json` prints an [`omniview.verify-report/v1`](../schema/contract/verify-report/v1.json) report.
 
