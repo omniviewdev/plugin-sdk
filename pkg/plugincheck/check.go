@@ -75,6 +75,8 @@ type checker struct {
 	// builtAt is when the build that made the UI started, and sources the sources of the UI once they were read.
 	builtAt time.Time
 	sources map[string]string
+	// exported are the types that the owners of the options export.
+	exported []exporter
 	// notLooked names what the rules of what says nothing could not look at.
 	notLooked []string
 
@@ -258,7 +260,7 @@ func verdict(report Report, quick bool) contract.VerifyVerdict {
 		return contract.VerifyFail
 	}
 	compared := func(t Target) bool { return t.Fit == contract.FitFits && len(t.NotCompared) == 0 }
-	if quick || report.Incomplete() || len(report.Targets) == 0 ||
+	if quick || report.Incomplete() || len(report.NotCompared) > 0 || len(report.Targets) == 0 ||
 		slices.ContainsFunc(report.Targets, func(t Target) bool { return !compared(t) }) {
 		return contract.VerifyUnverified
 	}

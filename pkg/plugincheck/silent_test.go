@@ -132,11 +132,11 @@ func looked(t *testing.T, plugin map[string]string) plugincheck.Report {
 	return report
 }
 
-// lineIn is the line of the file of the plugin that holds text.
-func lineIn(t *testing.T, plugin map[string]string, file, text string) int {
+// askedAt is the line of the manifest of the plugin that holds text.
+func askedAt(t *testing.T, plugin map[string]string, text string) int {
 	t.Helper()
-	before, _, found := strings.Cut(plugin[file], text)
-	require.True(t, found, "%s holds no %q", file, text)
+	before, _, found := strings.Cut(plugin["plugin.yaml"], text)
+	require.True(t, found, "plugin.yaml holds no %q", text)
 	return strings.Count(before, "\n") + 1
 }
 
@@ -156,7 +156,7 @@ func TestATypeOneLetterFromOneThatIsAskedForIsNamed(t *testing.T) {
 	report := looked(t, plugin)
 	require.Equal(t, []string{fmt.Sprintf(`visuals/types.json:5: warning types.near: `+
 		`"k8s:karpenter.sh/nodepool" is one letter away from "k8s:karpenter.sh/nodepools" in plugin.yaml:%d.`,
-		lineIn(t, plugin, "plugin.yaml", pools))}, silent(report), report.Findings)
+		askedAt(t, plugin, pools))}, silent(report), report.Findings)
 	i := slices.IndexFunc(report.Findings, func(f contract.Finding) bool { return f.Rule == "types.near" })
 	require.Equal(t, "If both mean the same, write them the same.", report.Findings[i].Hint)
 	require.Equal(t, plugincheck.StageManifest, report.Findings[i].Stage)
@@ -173,7 +173,7 @@ func TestAGroupAPluginAndALabelOneLetterOffAreNamed(t *testing.T) {
 			[]offered{tab("about", "Karpenter", types("k8s:karpeter.sh/*"))},
 			func(plugin map[string]string) string {
 				return fmt.Sprintf(`ui/src/extension.ts:1: warning types.near: The group "k8s:karpeter.sh/" is one letter `+
-					`away from "k8s:karpenter.sh/" in plugin.yaml:%d.`, lineIn(t, plugin, "plugin.yaml", "karpenter.sh/"))
+					`away from "k8s:karpenter.sh/" in plugin.yaml:%d.`, askedAt(t, plugin, "karpenter.sh/"))
 			},
 		},
 		"a plugin": {
@@ -184,7 +184,7 @@ func TestAGroupAPluginAndALabelOneLetterOffAreNamed(t *testing.T) {
 			}},
 			func(plugin map[string]string) string {
 				return fmt.Sprintf(`ui/src/extension.ts:2: warning types.near: The plugin "kubernets" is one letter away `+
-					`from "kubernetes" in plugin.yaml:%d.`, lineIn(t, plugin, "plugin.yaml", "plugin: kubernetes"))
+					`from "kubernetes" in plugin.yaml:%d.`, askedAt(t, plugin, "plugin: kubernetes"))
 			},
 		},
 		"a label": {
@@ -252,6 +252,181 @@ func backend(plugin map[string]string, lists bool) map[string]string {
 	}
 	return goFiles(plugin, "package main\n\nimport (\n\t\"fmt\"\n\t\"os\"\n)\n\nfunc main() {\n\t_ = os.Args\n"+asked+
 		"\tfmt.Println(`"+document+"`)\n}\n")
+}
+
+// describing is a plugin whose binary describes itself with the given id and members, whoever asks.
+func describing(plugin map[string]string, id, members string) map[string]string {
+	plugin["plugin.yaml"] = strings.Replace(plugin["plugin.yaml"], "[agent, ui]", "[agent, ui, resource]", 1)
+	document := `{"format":"omniview.plugin-describe/v1","id":"` + id + `","capabilities":["resource"],` +
+		`"traits":{"resource":[]},` + members + `}`
+	return goFiles(plugin, "package main\n\nimport \"fmt\"\n\nfunc main() { fmt.Println(`"+document+"`) }\n")
+}
+
+func TestOffersThatCannotStandTogetherMayShareAName(t *testing.T) {
+	field := func(name, value string) obj { return obj{"field": name, "equals": value} }
+	label := func(value string) obj { return obj{"label": "tier", "equals": value} }
+	serves := func(provider string) obj { return obj{"serves": []obj{{"provider": provider, "type": "*"}}} }
+	at := func(id, target string, when ...obj) offered {
+		return offered{id: id, kind: "view", label: "Capacity", target: target, when: when}
+	}
+	const tabs, panels, connections = "host/resource-tab@1", "host/resource-panel@1", "host/connection-panel@1"
+	apart := map[string][2]offered{
+		"two points": {
+			at("a", panels, types(pools)), at("b", connections, field("plugin", kubernetes)),
+		},
+		"two versions": {
+			at("a", tabs, types(pools), field("version", "v1")), at("b", tabs, types(pools), field("version", "v2")),
+		},
+		"two values of a label": {
+			at("a", tabs, types(pools), label("dev")), at("b", tabs, types(pools), label("prod")),
+		},
+		"two plugins' connections": {
+			at("a", connections, field("plugin", "aws")), at("b", connections, field("plugin", kubernetes)),
+		},
+		"what two connections serve":       {at("a", connections, serves("aws")), at("b", connections, serves(kubernetes))},
+		"a provider and a type of another": {at("a", tabs, field("provider", "aws")), at("b", tabs, types(pools))},
+		"a type and a test of another":     {at("a", tabs, field("type", nodes)), at("b", tabs, types(pools))},
+	}
+	for name, pair := range apart {
+		t.Run(name, func(t *testing.T) {
+			require.Empty(t, silent(looked(t, authored(t, "export {}\n", pair[0], pair[1]))))
+		})
+	}
+	together := map[string][2]offered{
+		"one value of a label": {at("a", tabs, types(pools), label("dev")), at("b", tabs, types(pools), label("dev"))},
+		"two labels": {
+			at("a", tabs, types(pools), label("dev")), at("b", tabs, types(pools), obj{"label": "zone", "equals": "a"}),
+		},
+		"one plugin's connections": {
+			at("a", connections, field("plugin", kubernetes)), at("b", connections, serves(kubernetes)),
+		},
+		"two links": {
+			at("a", tabs, obj{"linked": nodes, "of": kubernetes}), at("b", tabs, obj{"linked": claims, "of": kubernetes}),
+		},
+	}
+	for name, pair := range together {
+		t.Run(name, func(t *testing.T) {
+			report := looked(t, authored(t, "export {}\n", pair[0], pair[1]))
+			require.Len(t, silent(report), 1, report.Findings)
+			require.Contains(t, silent(report)[0], "offers.same-label")
+		})
+	}
+}
+
+// A condition names a type and a plugin as an offer's link does.
+func TestALinkThatAConditionNamesIsCompared(t *testing.T) {
+	plugin := authored(t, "const link = { linked: 'k8s:/node' };\n",
+		tab("a", "A", obj{"linked": "k8s:/node", "of": kubernetes}))
+	require.Equal(t, []string{fmt.Sprintf(`ui/src/extension.ts:1: warning types.near: "k8s:/node" is one letter away `+
+		`from "k8s:/nodes" in plugin.yaml:%d.`, askedAt(t, plugin, nodes))}, silent(looked(t, plugin)))
+
+	plugin = authored(t, "const link = { of: 'kubernets' };\n", tab("a", "A", obj{"linked": nodes, "of": "kubernets"}))
+	require.Equal(t, []string{fmt.Sprintf(`ui/src/extension.ts:1: warning types.near: The plugin "kubernets" is one `+
+		`letter away from "kubernetes" in plugin.yaml:%d.`, askedAt(t, plugin, "plugin: kubernetes"))},
+		silent(looked(t, plugin)))
+}
+
+// A name that the SDK takes does not make the list of actions unreadable.
+func TestAnyNameOfAParameterIsRead(t *testing.T) {
+	fills := obj{"kind": "action", "id": "drainx", "fill": obj{"name": "id"}}
+	plugin := describing(authored(t, "export {}\n", item("on", fills)), "notes",
+		`"actions":[{"id":"drain","params":["durée","name"],"text":["name"],"required":[]}]`)
+	report := looked(t, plugin)
+	require.Empty(t, report.NotCompared)
+	require.Len(t, silent(report), 1, report.Findings)
+	require.Contains(t, silent(report)[0], "error action.unknown")
+}
+
+// What cannot be known of the actions is said, and nothing is judged by it.
+func TestActionsThatCannotBeKnownJudgeNothing(t *testing.T) {
+	const unusable = "actions (the backend's description of itself cannot be used)"
+	drain := func(params, text string) string {
+		return `"actions":[{"id":"drain","params":` + params + `,"text":` + text + `,"required":[]}]`
+	}
+	cases := map[string]struct{ id, members, want string }{
+		"another plugin":            {"other", drain(`["name"]`, `["name"]`), unusable},
+		"a parameter twice":         {"notes", drain(`["name","name"]`, `["name"]`), unusable},
+		"text that is no parameter": {"notes", drain(`["uid"]`, `["name"]`), unusable},
+		"a list it could not write": {
+			"notes", `"actionsUnlisted":true`,
+			"actions (the backend cannot list them: a name is not printable or too long, or there are too many)",
+		},
+	}
+	fills := obj{"kind": "action", "id": "drain", "fill": obj{"name": "id"}}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			report := looked(t, describing(authored(t, "export {}\n", item("on", fills)), tc.id, tc.members))
+			require.Empty(t, silent(report), report.Findings)
+			require.Equal(t, []string{tc.want}, report.NotCompared)
+		})
+	}
+}
+
+// What only the person can type is left to the form.
+func TestARequiredParameterThatCannotBeFilledIsNotAskedFor(t *testing.T) {
+	fills := obj{"kind": "action", "id": "drain", "fill": obj{"name": "id"}}
+	report := looked(t, describing(authored(t, "export {}\n", item("on", fills)), "notes",
+		`"actions":[{"id":"drain","params":["name","seconds"],"text":["name"],"required":["name","seconds"]}]`))
+	require.Empty(t, silent(report), report.Findings)
+}
+
+// Short label keys are words of their own, and a key that the Go code reads is one.
+func TestShortLabelKeysAndThoseThatTheBackendReadsAreNotTypos(t *testing.T) {
+	columns := func(keys ...string) []offered {
+		var out []offered
+		for i, key := range keys {
+			out = append(out, offered{
+				id: fmt.Sprintf("c%d", i), kind: "cell", label: fmt.Sprintf("C%d", i), target: "host/list-column",
+				when: []obj{types(nodes)}, more: obj{"value": obj{"label": key}},
+			})
+		}
+		return out
+	}
+	require.Empty(t, silent(looked(t, authored(t, "export {}\n", columns("cpu", "gpu")...))))
+
+	plugin := authored(t, "export {}\n", columns("team-a", "team-b", "owner", "owners", "stage", "stager")...)
+	plugin = goFiles(plugin, `package main
+
+type object struct{ Labels map[string]string }
+
+func (object) GetLabels() map[string]string { return nil }
+
+func nested(m map[string]any, fields ...string) {}
+
+func main() {
+	var o object
+	_, _ = o.Labels["team-a"], o.GetLabels()["team-b"]
+	nested(nil, "metadata", "labels", "owner")
+	nested(nil, "metadata", "labels", "owners")
+	var labels interface{ Get(string) string }
+	_, _ = labels.Get("stage"), labels.Get("stager")
+}
+`)
+	require.Empty(t, silent(looked(t, plugin)))
+}
+
+// What the owner that the run is given exports by name is there.
+func TestNamesThatTheOwnerExportsAreNotTypos(t *testing.T) {
+	const widget, widgets = "k8s:acme.io/widget", "k8s:acme.io/widgets"
+	owner := write(t, map[string]string{"plugin.yaml": "id: kubernetes\nexports:\n  connections:\n" +
+		"    operations: [get]\n    resource_types: [\"" + widget + "\", \"" + widgets + "\", " +
+		"\"k8s:x.sh/v1/*\", \"k8s:x.sh/v2/*\"]\n"})
+	run := func(offers ...offered) plugincheck.Report {
+		plugin := authored(t, "export {}\n", offers...)
+		plugin["plugin.yaml"] = strings.Replace(plugin["plugin.yaml"], `["k8s:/nodes", `,
+			`["k8s:acme.io/*", "k8s:x.sh/*", "k8s:/nodes", `, 1)
+		builds(t)
+		return check(t, plugincheck.Options{Dir: write(t, plugin), Owners: []string{owner}})
+	}
+	both := []offered{
+		tab("a", "A", types(widget)), tab("b", "B", types(widgets)),
+		tab("c", "C", types("k8s:x.sh/v1/*")), tab("d", "D", types("k8s:x.sh/v2/*")),
+	}
+	require.Empty(t, silent(run(both...)))
+
+	said := silent(run(tab("a", "A", types("k8s:acme.io/widgts"))))
+	require.Len(t, said, 1)
+	require.Contains(t, said[0], `"k8s:acme.io/widgts" is one letter away from "`+widgets+`"`)
 }
 
 func TestAnItemThatFillsWhatTheBackendDoesNotTake(t *testing.T) {

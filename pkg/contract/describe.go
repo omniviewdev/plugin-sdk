@@ -1,6 +1,11 @@
 package contract
 
-import "slices"
+import (
+	"slices"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+)
 
 // DescribeFormat is the format name of the document that a plugin binary prints of itself, as
 // schema/contract/describe/v1.json spells it.
@@ -14,7 +19,7 @@ const (
 	maxDescribedTraits       = 256
 	maxDescribedActions      = 256
 	maxDescribedParams       = 64
-	maxDescribedName         = 128
+	maxDescribedName         = 256
 )
 
 // DescribeTraits are the traits a binary states, by the surface that has them.
@@ -33,10 +38,12 @@ type Describe struct {
 	// ask for them and from an SDK that does not list them: a document is read strictly, so a reader is only sent what
 	// it asked for.
 	Actions *[]DescribedAction `json:"actions,omitempty"`
+	// ActionsUnlisted says, in place of Actions, that the SDK was asked and cannot list them.
+	ActionsUnlisted bool `json:"actionsUnlisted,omitempty"`
 }
 
-// DescribedAction is one declared action: its id and the parameters it takes. Text are those that are strings, which
-// are the ones a host can fill.
+// DescribedAction is one declared action: its id and the parameters it takes. Text are those of Params that are
+// strings, which are the ones a host can fill.
 type DescribedAction struct {
 	ID       string   `json:"id"`
 	Params   []string `json:"params"`
@@ -61,7 +68,7 @@ func ParseDescribe(data []byte) (Describe, error) {
 		return Describe{}, invalid("a capability is not a name, or is there twice")
 	case !distinctNames(described.Traits.Resource):
 		return Describe{}, invalid("a trait is not a name, or is there twice")
-	case described.Actions != nil && !describedActions(*described.Actions):
+	case described.Actions != nil && (described.ActionsUnlisted || !describedActions(*described.Actions)):
 		return Describe{}, invalid("an action or a parameter of one is not a name, or is there twice")
 	}
 	return described, nil
@@ -108,19 +115,37 @@ func describedActions(actions []DescribedAction) bool {
 	}
 	ids := make(map[string]bool, len(actions))
 	for _, a := range actions {
-		if !printableASCII(a.ID, maxDescribedName) || a.ID == "" || ids[a.ID] {
+		if !declaredName(a.ID) || ids[a.ID] {
 			return false
 		}
 		ids[a.ID] = true
 		for _, list := range [][]string{a.Params, a.Text, a.Required} {
-			if len(list) > maxDescribedParams || slices.ContainsFunc(list, func(name string) bool {
-				return name == "" || !printableASCII(name, maxDescribedName)
-			}) {
+			if !declaredNames(list) {
 				return false
 			}
 		}
+		if slices.ContainsFunc(a.Text, func(name string) bool { return !slices.Contains(a.Params, name) }) {
+			return false
+		}
 	}
 	return true
+}
+
+// declaredName is whether the id of an action or the name of a parameter can be shown: an SDK takes any text for one.
+func declaredName(name string) bool {
+	return name != "" && len(name) <= maxDescribedName && utf8.ValidString(name) &&
+		strings.IndexFunc(name, func(r rune) bool { return !unicode.IsPrint(r) }) < 0
+}
+
+// declaredNames is whether each can be shown, and none is there twice.
+func declaredNames(names []string) bool {
+	unfit := func(name string) bool { return !declaredName(name) }
+	if len(names) > maxDescribedParams || slices.ContainsFunc(names, unfit) {
+		return false
+	}
+	sorted := slices.Clone(names)
+	slices.Sort(sorted)
+	return len(slices.Compact(sorted)) == len(names)
 }
 
 // distinctNames is whether each is a name of the characters of a capability or a trait, and none is there twice.

@@ -40,6 +40,10 @@ const (
 	maxNamed = 317
 	// shownName is how much of a name a message shows.
 	shownName = 128
+	// labelsMember is the member of an object that holds its labels.
+	labelsMember = "labels"
+	// minLabel is how long a label key without a domain has to be to be compared: cpu and gpu are two words.
+	minLabel = 5
 	// The files of the plugin's own that are searched for what it names.
 	maxSources     = 2000
 	maxSourceBytes = 1 << 20
@@ -117,6 +121,9 @@ func (n *names) pairs(said func(a, b *named)) {
 	// Two names that differ by one letter give the same string when a letter is taken from one, or from each.
 	shorter := map[nameKey][]*named{}
 	for _, one := range n.list {
+		if one.kind == kindLabel && len(one.value) < minLabel && !strings.Contains(one.value, "/") {
+			continue
+		}
 		scope := one.scope
 		if one.kind == kindType {
 			scope += "\x00" + group(one.value)
@@ -184,10 +191,10 @@ func odd(a, b *named) (*named, *named, bool) {
 
 // checkNames says the names of the plugin that differ by one letter.
 func (c *checker) checkNames(written *names) {
-	// A key that the backend names too is the right one of a pair, however often the other is written.
+	// A key that the backend names too is there, and the right one of a pair, however often the other is written.
 	var labels []*named
 	for _, one := range written.list {
-		if one.kind == kindLabel && qualifiedLabel.MatchString(one.value) {
+		if one.kind == kindLabel {
 			labels = append(labels, one)
 		}
 	}
@@ -223,7 +230,7 @@ var qualifiedLabel = regexp.MustCompile(
 func (c *checker) checkLabelsOfBackend(labels []*named, held map[string]origin, said map[*named]bool) {
 	keys := slices.Sorted(maps.Keys(held))
 	for _, one := range labels {
-		if _, exact := held[one.value]; exact || said[one] {
+		if _, exact := held[one.value]; exact || said[one] || !qualifiedLabel.MatchString(one.value) {
 			continue
 		}
 		for _, key := range keys {
@@ -236,7 +243,8 @@ func (c *checker) checkLabelsOfBackend(labels []*named, held map[string]origin, 
 	}
 }
 
-// goLabels are the label keys that the Go code of the plugin names, each at the first place.
+// goLabels are the label keys that the Go code of the plugin names, each at the first place: every text that is a key
+// with a domain, and every text that is looked up in labels.
 func (c *checker) goLabels() map[string]origin {
 	held := map[string]origin{}
 	for _, file := range c.files("", func(name string) bool {
@@ -252,21 +260,87 @@ func (c *checker) goLabels() map[string]origin {
 			continue
 		}
 		ast.Inspect(parsed, func(node ast.Node) bool {
-			switch node := node.(type) {
-			case *ast.ImportSpec:
+			if _, imported := node.(*ast.ImportSpec); imported {
 				return false
-			case *ast.BasicLit:
-				value, unquoted := strconv.Unquote(node.Value)
-				if node.Kind == token.STRING && unquoted == nil && qualifiedLabel.MatchString(value) {
-					if _, seen := held[value]; !seen {
-						held[value] = origin{file: file, line: set.Position(node.Pos()).Line}
-					}
+			}
+			for _, key := range labelKeys(node) {
+				value, _ := literal(key)
+				if _, seen := held[value]; !seen {
+					held[value] = origin{file: file, line: set.Position(key.Pos()).Line}
 				}
 			}
 			return true
 		})
 	}
 	return held
+}
+
+// labelKeys are the expressions of a node that write a label key.
+func labelKeys(node ast.Node) []ast.Expr {
+	var keys []ast.Expr
+	take := func(expr ast.Expr, qualified bool) {
+		if value, is := literal(expr); is && (!qualified || qualifiedLabel.MatchString(value)) {
+			keys = append(keys, expr)
+		}
+	}
+	switch node := node.(type) {
+	case *ast.BasicLit:
+		take(node, true)
+	case *ast.IndexExpr:
+		if ofLabels(node.X) {
+			take(node.Index, false)
+		}
+	case *ast.CallExpr:
+		for _, argument := range lookedUp(node) {
+			take(argument, false)
+		}
+	}
+	return keys
+}
+
+// literal is the text of an expression that is a string written out.
+func literal(expr ast.Expr) (string, bool) {
+	written, is := expr.(*ast.BasicLit)
+	if !is || written.Kind != token.STRING {
+		return "", false
+	}
+	value, err := strconv.Unquote(written.Value)
+	return value, err == nil && value != ""
+}
+
+// ofLabels is whether the expression reads labels, as its names and texts say it.
+func ofLabels(expr ast.Expr) bool {
+	found := false
+	ast.Inspect(expr, func(node ast.Node) bool {
+		switch node := node.(type) {
+		case *ast.Ident:
+			found = found || strings.Contains(strings.ToLower(node.Name), "label")
+		case *ast.BasicLit:
+			value, is := literal(node)
+			found = found || is && value == labelsMember
+		}
+		return !found
+	})
+	return found
+}
+
+// lookedUp are the arguments of a call that name label keys: those after "labels" in a path of members, and the key
+// that is asked of labels.
+func lookedUp(call *ast.CallExpr) []ast.Expr {
+	for i, argument := range call.Args {
+		if value, is := literal(argument); is && value == labelsMember {
+			return call.Args[i+1:]
+		}
+	}
+	method, is := call.Fun.(*ast.SelectorExpr)
+	if !is || len(call.Args) == 0 || !ofLabels(method.X) {
+		return nil
+	}
+	switch method.Sel.Name {
+	case "Get", "Has", "Lookup":
+		return call.Args[:1]
+	}
+	return nil
 }
 
 // files are the regular files under dir of the plugin that keep takes, in order, without what is installed or built.
@@ -411,6 +485,13 @@ func clipped(value string) string {
 func (c *checker) dataNames(written *names) {
 	manifest := origin{file: manifestName}
 	written.add(kindPlugin, "", c.meta.ID, true, manifest)
+	// What an owner that the run was given exports by name is there.
+	for _, owner := range c.exported {
+		at := origin{file: "the manifest of " + owner.id}
+		for _, pattern := range owner.types {
+			written.selected(owner.id, pattern, true, at)
+		}
+	}
 	if c.meta.Requires != nil {
 		for _, required := range c.meta.Requires.Connections {
 			written.add(kindPlugin, "", required.Plugin, true, manifest)
@@ -469,7 +550,7 @@ func (c *checker) visualNames(written *names, file string) {
 	for _, rule := range pack.Rules {
 		take(rule.Target)
 		for _, when := range rule.When {
-			if when.Field == "labels" {
+			if when.Field == labelsMember {
 				written.add(kindLabel, "", when.Key, false, at)
 			}
 		}

@@ -1,6 +1,7 @@
 package plugincheck
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"maps"
@@ -30,6 +31,12 @@ const (
 
 	// hintDeclared is what to do about a parameter that a host cannot fill, in place of the hint of the rule.
 	hintDeclared = "Fill a parameter that the action declares as text."
+)
+
+// The facts of a point that name the plugin of what is on the page.
+const (
+	factPlugin   = "plugin"
+	factProvider = "provider"
 )
 
 // onePage are the points where offers stand beside each other, with what a person calls them.
@@ -68,14 +75,21 @@ type offers struct {
 		} `json:"action"`
 	} `json:"offers"`
 	Bindings []struct {
-		Offer  string `json:"offer"`
-		Target string `json:"target"`
-		When   []struct {
-			Type   []selector `json:"type"`
-			Serves []selector `json:"serves"`
-			Label  string     `json:"label"`
-		} `json:"when"`
+		Offer  string      `json:"offer"`
+		Target string      `json:"target"`
+		When   []condition `json:"when"`
 	} `json:"bindings"`
+}
+
+// condition is one test of a binding; all of a binding's hold where it is offered.
+type condition struct {
+	Type   []selector `json:"type"`
+	Serves []selector `json:"serves"`
+	Label  string     `json:"label"`
+	Field  string     `json:"field"`
+	Equals any        `json:"equals"`
+	Linked string     `json:"linked"`
+	Of     string     `json:"of"`
 }
 
 // checkWritten runs the rules over what the plugin writes: names that are one letter apart, checks that never run, and,
@@ -129,26 +143,11 @@ func (c *checker) unlooked(what string) {
 
 // offerNames takes the names that the offers write.
 func (c *checker) offerNames(written *names, built offers) {
-	linked := func(l *links, at origin) {
-		if l == nil {
-			return
-		}
-		// A link with no plugin is to the plugin's own.
-		of := l.Of
-		if of == "" {
-			of = c.meta.ID
-		}
-		for _, kind := range append(slices.Clip(l.Kinds), l.Kind) {
-			if kind != "" {
-				written.selected(of, kind, false, at)
-			}
-		}
-	}
 	for _, offer := range built.Offers {
 		at := origin{offer: offer.ID}
-		linked(offer.Linked, at)
+		c.linkNames(written, offer.Linked, at)
 		if offer.Value != nil {
-			linked(offer.Value.Linked, at)
+			c.linkNames(written, offer.Value.Linked, at)
 			written.add(kindLabel, "", offer.Value.Label, false, at)
 		}
 	}
@@ -159,14 +158,75 @@ func (c *checker) offerNames(written *names, built offers) {
 				written.selected(one.Provider, one.Type, false, at)
 			}
 			written.add(kindLabel, "", when.Label, false, at)
+			if when.Linked != "" {
+				c.linkNames(written, &links{Of: when.Of, Kind: when.Linked, Kinds: nil}, at)
+			}
 		}
 	}
 }
 
-// standing is one offer at one point, with the types it is offered on; none is every type.
+// linkNames takes the names of what a link is to; one with no plugin is to the plugin's own.
+func (c *checker) linkNames(written *names, l *links, at origin) {
+	if l == nil {
+		return
+	}
+	of := cmp.Or(l.Of, c.meta.ID)
+	for _, kind := range append(slices.Clip(l.Kinds), l.Kind) {
+		if kind != "" {
+			written.selected(of, kind, false, at)
+		}
+	}
+}
+
+// standing is what has to hold for one offer to be at one point.
 type standing struct {
 	offer string
-	types []selector
+	// equal are the values that a label or a fact has to have.
+	equal map[string]any
+	// Each list of providers and of types has to hold with one of its entries.
+	providers [][]string
+	types     [][]selector
+}
+
+func stands(offer string, when []condition) standing {
+	s := standing{offer: offer, equal: map[string]any{}, providers: nil, types: nil}
+	providers := func(of []selector) {
+		if len(of) == 0 {
+			return
+		}
+		named := make([]string, len(of))
+		for i, one := range of {
+			named[i] = one.Provider
+		}
+		s.providers = append(s.providers, named)
+	}
+	for _, test := range when {
+		providers(test.Type)
+		providers(test.Serves)
+		if len(test.Type) > 0 {
+			s.types = append(s.types, test.Type)
+		}
+		switch test.Equals.(type) {
+		case string, bool, float64:
+		default:
+			continue
+		}
+		if test.Label != "" {
+			s.equal["label:"+test.Label] = test.Equals
+		}
+		if test.Field == "" {
+			continue
+		}
+		s.equal["field:"+test.Field] = test.Equals
+		value, text := test.Equals.(string)
+		switch {
+		case text && (test.Field == factProvider || test.Field == factPlugin):
+			s.providers = append(s.providers, []string{value})
+		case text && test.Field == "type":
+			s.types = append(s.types, []selector{{Provider: "", Type: value}})
+		}
+	}
+	return s
 }
 
 // checkSameLabel says two offers of one name that can stand on one page.
@@ -177,34 +237,54 @@ func (c *checker) checkSameLabel(built offers) {
 	}
 	type spot struct{ point, label string }
 	at := map[spot][]standing{}
+	said := map[[2]string]bool{}
 	for _, binding := range built.Bindings {
 		point, _, _ := strings.Cut(binding.Target, "@")
 		noun, label := onePage[point], labels[binding.Offer]
 		if noun == "" || label == "" {
 			continue
 		}
-		var types []selector
-		for _, when := range binding.When {
-			types = append(types, when.Type...)
-		}
-		key := spot{noun, label}
+		here, key := stands(binding.Offer, binding.When), spot{point, label}
 		for _, other := range at[key] {
-			if other.offer != binding.Offer && overlap(other.types, types) {
-				c.sameLabel(noun, label, other.offer, binding.Offer)
+			pair := [2]string{other.offer, here.offer}
+			if other.offer != here.offer && !said[pair] && together(other, here) {
+				said[pair] = true
+				c.sameLabel(noun, label, other.offer, here.offer)
 			}
 		}
-		at[key] = append(at[key], standing{binding.Offer, types})
+		at[key] = append(at[key], here)
 	}
 }
 
-// overlap is whether there may be an object that both are offered on.
-func overlap(a, b []selector) bool {
-	if len(a) == 0 || len(b) == 0 {
-		return true
+// together is whether there may be a page on which both stand.
+func together(a, b standing) bool {
+	for key, value := range a.equal {
+		if other, both := b.equal[key]; both && other != value {
+			return false
+		}
 	}
+	for _, x := range a.providers {
+		for _, y := range b.providers {
+			if !slices.ContainsFunc(x, func(provider string) bool { return slices.Contains(y, provider) }) {
+				return false
+			}
+		}
+	}
+	for _, x := range a.types {
+		for _, y := range b.types {
+			if !overlap(x, y) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// overlap is whether there may be a type that both lists match; a selector with no provider is of any.
+func overlap(a, b []selector) bool {
 	return slices.ContainsFunc(a, func(x selector) bool {
 		return slices.ContainsFunc(b, func(y selector) bool {
-			return x.Provider == y.Provider && typeselect.Overlaps(x.Type, y.Type)
+			return (x.Provider == y.Provider || x.Provider == "" || y.Provider == "") && typeselect.Overlaps(x.Type, y.Type)
 		})
 	})
 }
@@ -242,14 +322,23 @@ func (c *checker) actions(ctx context.Context) ([]contract.DescribedAction, bool
 	if runtime.GOOS == "windows" {
 		name += ".exe"
 	}
-	declared, listed, err := pack.DescribedActions(ctx, filepath.Join(c.binaries, runtime.GOOS+"_"+runtime.GOARCH, name))
-	switch {
-	case err != nil:
+	out, err := pack.DescribeWithActions(ctx, filepath.Join(c.binaries, runtime.GOOS+"_"+runtime.GOARCH, name))
+	if err != nil {
 		c.unlooked("actions (the backend could not describe itself)")
-	case !listed:
-		c.unlooked("actions (the plugin's SDK does not list them; " + actionsSDK + " or newer does)")
+		return nil, false
 	}
-	return declared, err == nil && listed
+	described, err := contract.ParseDescribe(out)
+	switch {
+	case err != nil || described.ID != c.meta.ID:
+		c.unlooked("actions (the backend's description of itself cannot be used)")
+	case described.ActionsUnlisted:
+		c.unlooked("actions (the backend cannot list them: a name is not printable or too long, or there are too many)")
+	case described.Actions == nil:
+		c.unlooked("actions (the plugin's SDK does not list them; " + actionsSDK + " or newer does)")
+	default:
+		return *described.Actions, true
+	}
+	return nil, false
 }
 
 // checkActions says the items that name an action, or fill a parameter, that the backend does not have. An item that
@@ -305,7 +394,8 @@ func (c *checker) checkFill(offer string, action contract.DescribedAction, fill 
 		}
 	}
 	for _, name := range action.Required {
-		if _, filled := fill[name]; !filled {
+		// What is not text cannot be filled: the person is asked for it, and that is as it has to be.
+		if _, filled := fill[name]; !filled && slices.Contains(action.Text, name) {
 			// The person is asked for what is not filled, so this may be meant.
 			c.actionFinding(RuleActionParameter, contract.SeverityWarning, action.ID, item+" does not fill "+
 				strconv.Quote(clipped(name))+", which "+of+" requires.", "")

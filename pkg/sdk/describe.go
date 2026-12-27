@@ -52,9 +52,13 @@ func (p *Plugin) describeAndReturn() {
 // the resource provider does not say them.
 func (p *Plugin) declaredActions() *[]contract.DescribedAction {
 	listed := []contract.DescribedAction{}
-	resource, managed := p.pluginMap[capability.Resource.String()].(*rp.GRPCPlugin)
-	if !managed {
+	served, has := p.pluginMap[capability.Resource.String()]
+	if !has {
 		return &listed
+	}
+	resource, managed := served.(*rp.GRPCPlugin)
+	if !managed {
+		return nil
 	}
 	declarer, declares := resource.Impl.(interface{ DeclaredConnectionActions() []sdkaction.Descriptor })
 	if !declares {
@@ -102,11 +106,12 @@ func (p *Plugin) describeTo(ctx context.Context, out io.Writer) error {
 	}
 	if os.Getenv(DescribeActionsEnvironment) == "1" {
 		described.Actions = p.declaredActions()
+		described.ActionsUnlisted = described.Actions == nil
 	}
 	document, err := contract.MarshalDescribe(described)
 	if described.Actions != nil && (err != nil || len(document) > contract.MaxDescribeBytes) {
-		// Actions that no description can hold are left out, and the plugin is described as before.
-		described.Actions = nil
+		// Actions that no description can hold are said to be unlisted, and the rest is described as before.
+		described.Actions, described.ActionsUnlisted = nil, true
 		document, err = contract.MarshalDescribe(described)
 	}
 	if err != nil {

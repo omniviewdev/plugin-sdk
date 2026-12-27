@@ -37,15 +37,24 @@
         "additionalProperties": false,
         "required": ["id", "params", "text", "required"],
         "properties": {
-          "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+          "id": { "type": "string", "minLength": 1, "maxLength": 256 },
           "params": { "$ref": "#/$defs/names" },
           "text": { "$ref": "#/$defs/names", "description": "The parameters that are strings, which a host can fill." },
           "required": { "$ref": "#/$defs/names" }
         }
       }
+    },
+    "actionsUnlisted": {
+      "type": "boolean",
+      "description": "In place of actions: the SDK was asked for them and cannot list them."
     }
   },
   "$defs": {
-    "names": { "type": "array", "maxItems": 64, "items": { "type": "string", "minLength": 1, "maxLength": 128 } }
+    "names": {
+      "type": "array",
+      "maxItems": 64,
+      "uniqueItems": true,
+      "items": { "type": "string", "minLength": 1, "maxLength": 256 }
+    }
   }
 }

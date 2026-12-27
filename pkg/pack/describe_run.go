@@ -61,18 +61,10 @@ type UnfinishedError struct{ Why string }
 
 func (e *UnfinishedError) Error() string { return "pack: " + e.Why }
 
-// DescribedActions runs a binary that the author built in describe mode and gives the declared actions of its
-// connections. It says false for a binary of an SDK that does not list them.
-func DescribedActions(ctx context.Context, binary string) ([]contract.DescribedAction, bool, error) {
-	out, err := runDescribe(ctx, binary, describeDeadline, describeActionsEnvironment+"=1")
-	if err != nil {
-		return nil, false, err
-	}
-	described, err := contract.ParseDescribe(out)
-	if err != nil || described.Actions == nil {
-		return nil, false, err
-	}
-	return *described.Actions, true, nil
+// DescribeWithActions runs a binary that the author built in describe mode, asking for the declared actions of its
+// connections too, and gives what it printed, which is for contract.ParseDescribe to read.
+func DescribeWithActions(ctx context.Context, binary string) ([]byte, error) {
+	return runDescribe(ctx, binary, describeDeadline, describeActionsEnvironment+"=1")
 }
 
 // runDescribe runs a binary in describe mode and gives its standard output. The binary gets none of the author's

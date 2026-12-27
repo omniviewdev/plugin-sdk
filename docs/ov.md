@@ -68,13 +68,13 @@ A wrong type, plugin name, label or action passes the type check and the build, 
 
 | Rule | When |
 | --- | --- |
-| `types.near`, warning | Two types, two groups, two plugin names or two label keys of the plugin differ by one letter. A label key is also compared with the keys that your Go code names. Two that `requires` both asks for are two names. |
+| `types.near`, warning | Two types, two groups, two plugin names or two label keys of the plugin differ by one letter. A label key is also compared with the keys that your Go code names. Two that `requires` both asks for, or that an owner given with `--owner` exports, are two names, and so is a label key without a domain that is shorter than five letters. |
 | `action.unknown`, error | A menu item with `fill` runs an action that your backend does not declare. |
-| `action.parameter`, error | It fills a parameter that the action does not take, or one that is not text. A required parameter that it leaves out is a warning: the person is asked for it. |
-| `offers.same-label`, warning | Two tabs, items, panels or columns at one point have the same label and can stand on one object. |
+| `action.parameter`, error | It fills a parameter that the action does not take, or one that is not text. A required text parameter that it leaves out is a warning: the person is asked for it. |
+| `offers.same-label`, warning | Two tabs, items, panels or columns at one point have the same label and can stand on one page: not where their conditions want two values of one label or field, two providers or two types. |
 | `check.not-run`, warning | A check is of a type of a plugin that you require: Omniview runs your checks on your own connections only. |
 
-What could not be looked at is named in a `not compared:` line: the offers of a UI that was not built (`--quick`), or the actions of a backend built with an SDK before v0.82.0. A mistake written the same way everywhere, or one that stands alone, is not found.
+What could not be looked at is named in a `not compared:` line, and the verdict is then not `pass`: the offers of a UI that was not built (`--quick`), the actions of a backend built with an SDK before v0.82.0 or whose description cannot be used, or an action without `fill` that your backend does not declare, which may belong to the plugin of the page. A mistake written the same way everywhere, or one that stands alone, is not found.
 
 A check writes what `pnpm install` and `pnpm run build` write (`node_modules`, `ui/dist`), and nothing else. It runs your build and test scripts with your environment, so check only code that you would run.
 
