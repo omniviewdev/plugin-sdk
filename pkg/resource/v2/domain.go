@@ -336,7 +336,10 @@ type CatalogRequest struct {
 // NativeAuthorityHint is nonauthoritative provider metadata. Only the host may
 // issue AuthorityID or decide sharing. Equal hints never establish permission.
 type NativeAuthorityHint struct {
-	Scheme     string `json:"scheme"`
+	Scheme string `json:"scheme"`
+	// ID names the native system, such as a cluster by an ID that it keeps itself. It is the same in the next process
+	// of the plugin and changes only with the system: a host compares it, and takes another ID of the same Scheme on a
+	// connection for another system. Leave the hint out where nothing native says one; never make one up for a process.
 	ID         string `json:"id"`
 	Continuity string `json:"continuity"`
 }

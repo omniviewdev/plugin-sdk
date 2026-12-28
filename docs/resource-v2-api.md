@@ -121,7 +121,7 @@ Identity and access are separate:
 | `EnvironmentIdentity` | `Scheme`, `ID`, `Strength`, optional `Exclusive`; a list is declared per `ResourceType` | Authority, permission, or a profile or endpoint name |
 | `DurableReference` | `Environment` fingerprints, `DurableAddress` (`Provider`, `Type`, `Scope`, `ID`); optional `Incarnation` | An authorization identity |
 
-`NativeAuthorityHint` is metadata only. Equal hints do not grant authority or establish sharing.
+`NativeAuthorityHint` is metadata only. Equal hints do not grant authority or establish sharing. Its `ID` outlives the process of the plugin: a host takes another ID of the same `Scheme` on a connection for another system and may ask the person before anything goes on. Leave the hint out where nothing native says an ID.
 
 `AddressKey(address)` encodes a `ResourceAddress` as one canonical string tagged `AddressKeyVersion` (`omniview.address.v1`): a JSON array of the version, `Provider`, `Authority`, `Type`, the scope as `[dimension, value]` pairs ordered by dimension, and `ID`, written without HTML escaping or a trailing newline. It fails for an address `ValidateAddress` refuses. The key includes the host-issued `Authority`, so it is the key for authorization and for identity inside a host window: it changes when the host retires an authority, and one object reached through two authorities has two keys. [`DurableAddress.Key`](#durable-identity) leaves the authority out and is the one that holds across connections. The incarnation is part of neither key. Equal keys never grant access and never permit sharing a body, cache or projection between routes.
 
