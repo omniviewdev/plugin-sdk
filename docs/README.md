@@ -72,15 +72,12 @@ examples/resource-plugin/
 
 [Plugin layout and entry](plugins/layout.md) explains the folder rules. The [resource guide](resources.md) shows how to extend the provider without advertising unsupported operations.
 
-## Deeper contracts and review status
+## Deeper contracts
 
 Most authors should start with the guides above. Use these when working on host integration or reviewing the candidate API:
 
 - [Advanced resource contracts](resource-v2-contracts.md): admission, mutable ownership, utility lifetimes, and transport bounds.
 - [Credential capability](credentials-proposal.md): version 1 declarations, authenticated bind, live sources, issuer inputs and host integration requirements.
 - [Provider-neutral conformance](provider-neutral-conformance.md): executable boundary coverage and its limits.
-- [Specification and acceptance review](resource-v2-spec-review.md): current contract choices, historical review context, and dated verification receipts.
-- [MCP integration landing plan](mcp-v2-integration-plan.md): source-linked SDK, host, and Kubernetes work catalog and evidence; not release approval.
-- [Implementation review](resource-v2-code-review.md): historical findings and organization rationale.
 
-These review records are not the plugin-writing tutorial. Known constraints are called out at the relevant guide or reference section.
+These are not the plugin-writing tutorial. Known constraints are called out at the relevant guide or reference section.

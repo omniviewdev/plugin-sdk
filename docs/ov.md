@@ -110,7 +110,7 @@ GOOS=linux GOARCH=amd64 go build -o build/linux_amd64/plugin ./pkg   # one folde
 ov plugin pack --binaries build --version 1.2.3
 ```
 
-It writes `dist/<id>-<os>_<arch>.tar.gz` for each binary, or `dist/<id>.tar.gz` for a plugin with no backend, and never replaces a file. Each archive holds `plugin.yaml`, `contract.json`, the README and licence files, the files that the manifest declares, the files that the UI build listed and the binary. A file that nothing declares is not packed, and a link is refused. The same inputs give the same bytes with the same Go version.
+It writes `dist/<id>-<os>_<arch>.tar.gz` for each binary, or `dist/<id>.tar.gz` for a plugin with no backend, and never replaces a file. Each archive holds `plugin.yaml`, `contract.json`, the README and licence files, the files that the manifest declares, the `docs` and `steps` files that its check packs name (paths from the folder of `plugin.yaml`, at most 64 KiB each), the files that the UI build listed and the binary. A file that nothing declares is not packed, and a link is refused. The same inputs give the same bytes with the same Go version.
 
 `contract.json` says which surfaces and items the plugin uses. `pack` computes it: from the binary of your system, run in describe mode, from the manifest, and from `ui-facts.json`. One binary for your system is therefore needed beside any other, built from the same SDK module and Go version as they are.
 

@@ -25,6 +25,10 @@ import (
 const (
 	maxManifestBytes = 256 << 10
 	maxDataBytes     = 64 << 20
+	// maxNamedBytes is the most bytes of a file that a check names: a host shows none that is larger.
+	maxNamedBytes = 64 << 10
+	// maxAllNamedBytes is the most bytes that a host keeps of those files of one plugin, together.
+	maxAllNamedBytes = 1 << 20
 )
 
 // Source is what a pack is made from.
@@ -48,6 +52,8 @@ type Source struct {
 type Package struct {
 	Manifest config.PluginMeta
 	Members  []Member
+	// Warnings are what the archive holds that a host would not all use.
+	Warnings []contract.Finding
 }
 
 // InvalidError is a source that a validator refused: its findings are K009 for the manifest and K010 for a data file.
@@ -96,13 +102,25 @@ type collector struct {
 	// sourceID is the id that the source's manifest holds, before a stamp.
 	sourceID string
 	// source, when set, gives the files in place of the folder src.Dir: those of an archive.
-	source func(name string, limit int) ([]byte, error)
+	source   func(name string, limit int) ([]byte, error)
+	warnings []contract.Finding
 }
 
 // CheckData reads and validates what of a source needs no build: the manifest and the data files that it names, by the
 // rules of an archive. A file that is refused is an *InvalidError, as Collect has it.
 func CheckData(dir string) error {
+	_, err := CheckDataWarnings(dir)
+	return err
+}
+
+// CheckDataWarnings is CheckData, and says also what an archive of the source would hold that a host would not all use.
+func CheckDataWarnings(dir string) ([]contract.Finding, error) {
 	c := &collector{src: Source{Dir: dir}, held: map[string]int{}}
+	err := c.checkData(dir)
+	return c.warnings, err
+}
+
+func (c *collector) checkData(dir string) error {
 	meta, err := c.manifest()
 	if err != nil {
 		return err
@@ -154,7 +172,7 @@ func Collect(src Source) (Package, error) {
 			return Package{}, err
 		}
 	}
-	return Package{Manifest: meta, Members: c.members}, nil
+	return Package{Manifest: meta, Members: c.members, Warnings: c.warnings}, nil
 }
 
 // add holds data as the member name; a second add of a name replaces the first.

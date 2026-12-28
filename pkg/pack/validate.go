@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"testing/fstest"
+	"unicode/utf8"
 
 	"github.com/omniviewdev/plugin-sdk/pkg/agent"
 	"github.com/omniviewdev/plugin-sdk/pkg/check"
@@ -109,13 +110,93 @@ func (c *collector) checks(meta *config.PluginMeta) error {
 	}
 	issues := check.Validate(meta.ID, packs...)
 	if len(issues) == 0 {
-		return nil
+		return c.named(names, packs)
 	}
 	findings := make([]contract.Finding, len(issues))
 	for i, issue := range issues {
 		findings[i] = contract.DataFileInvalid(names[packOf(issue, packs)], issue)
 	}
 	return &InvalidError{Findings: findings}
+}
+
+// named holds the files that valid check packs name: the docs of a check and the steps of a manual fix, which a host
+// reads from the installed plugin. One that a host would not show is a finding of the pack that names it, names[i]
+// being the file of packs[i]. More of them than a host keeps is a warning.
+func (c *collector) named(names []string, packs []check.Pack) error {
+	var findings []contract.Finding
+	seen := map[string]bool{"": true}
+	total := 0
+	var failed error
+	take := func(pack, name string) {
+		if seen[name] || failed != nil {
+			return
+		}
+		seen[name] = true
+		refuse := func(before, after string) {
+			findings = append(findings, contract.DataFileInvalid(pack, namedError{pack, before, name, after}))
+		}
+		data, err := c.file(name, maxNamedBytes)
+		switch {
+		case errors.Is(err, fs.ErrNotExist):
+			refuse("there is no ", " in the plugin's folder (paths start beside plugin.yaml).")
+		case errors.Is(err, errTooLarge):
+			refuse("", " is over 64 KiB, the most that a host shows.")
+		case errors.Is(err, errIrregular):
+			refuse("", " is a link or not a regular file, which is not packed.")
+		case err != nil:
+			failed = err
+		case len(data) == 0 || !utf8.Valid(data):
+			refuse("", " is empty or not UTF-8 text, so a host shows nothing.")
+		default:
+			c.add(name, data)
+			if total <= maxAllNamedBytes && total+len(data) > maxAllNamedBytes {
+				warning := contract.DataFileInvalid(pack, namedError{pack, "", name, " and the files named before it" +
+					" are over 1 MiB, all that a host keeps: it does not show every one."})
+				warning.Severity = contract.SeverityWarning
+				c.warnings = append(c.warnings, warning)
+			}
+			total += len(data)
+		}
+	}
+	for i := range packs {
+		for j := range packs[i].Checks {
+			declared := &packs[i].Checks[j]
+			take(names[i], declared.Docs)
+			for k := range declared.Fixes {
+				take(names[i], declared.Fixes[k].Steps)
+			}
+		}
+	}
+	if failed != nil || len(findings) == 0 {
+		return failed
+	}
+	return &InvalidError{Findings: findings}
+}
+
+// maxShownName is the most bytes of a named file that a sentence writes: its end, which tells it apart.
+const maxShownName = 80
+
+// namedError is a fault of a file that a check pack names. Its sentence quotes the name, which check.Validate has
+// held to the form of a path, and no content of a file.
+type namedError struct{ pack, before, name, after string }
+
+func (p namedError) sentence() string {
+	name := strconv.QuoteToASCII(p.name)
+	name = name[1 : len(name)-1]
+	if len(name) > maxShownName {
+		name = "..." + name[len(name)-maxShownName:]
+	}
+	return p.before + name + p.after
+}
+
+func (p namedError) Error() string { return p.sentence() }
+
+// ValueFreeProblem gives contract.DataFileInvalid the sentence.
+func (p namedError) ValueFreeProblem() (string, int, string) { return "", 0, p.sentence() }
+
+// Place says where to correct it.
+func (p namedError) Place() (string, string) {
+	return "", "Correct the file, or its name in " + p.pack + "."
 }
 
 // views holds the view files that the manifest declares to their format, together: a plugin has one view of a type.

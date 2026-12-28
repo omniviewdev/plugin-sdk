@@ -11,7 +11,6 @@ import (
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/omniviewdev/plugin-sdk/pkg/contract"
-	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	rp "github.com/omniviewdev/plugin-sdk/pkg/resource/v2/plugin"
 	"github.com/omniviewdev/plugin-sdk/pkg/telemetry/errclass"
 	"github.com/omniviewdev/plugin-sdk/pkg/types/capability"
@@ -81,7 +80,7 @@ func (p *Plugin) declaredActions() *[]contract.DescribedAction {
 }
 
 // describeTo writes what was registered: the plugin's id, the capabilities of the plugin map and the traits of its
-// resource provider that the SDK knows. No handler of the plugin is called and no connection is loaded.
+// resource provider. No handler of the plugin is called and no connection is loaded.
 func (p *Plugin) describeTo(ctx context.Context, out io.Writer) error {
 	described := contract.Describe{
 		Format:       contract.DescribeFormat,
@@ -94,15 +93,10 @@ func (p *Plugin) describeTo(ctx context.Context, out io.Writer) error {
 		if err != nil {
 			return fmt.Errorf("describe: the resource provider's features cannot be read: %w", err)
 		}
-		// A trait that the index cannot name, such as a legacy one that grants nothing, is not written.
-		known := resourcev2.KnownFeatures()
 		for _, trait := range features.Traits {
-			if slices.Contains(known, trait) {
-				described.Traits.Resource = append(described.Traits.Resource, string(trait))
-			}
+			described.Traits.Resource = append(described.Traits.Resource, string(trait))
 		}
 		slices.Sort(described.Traits.Resource)
-		described.Traits.Resource = slices.Compact(described.Traits.Resource)
 	}
 	if os.Getenv(DescribeActionsEnvironment) == "1" {
 		described.Actions = p.declaredActions()
