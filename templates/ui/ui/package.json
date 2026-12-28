@@ -13,12 +13,12 @@
     "build": "pnpm run typecheck && vite build"
   },
   "dependencies": {
-    "@omniviewdev/kit": "0.36.1-feature-ui-next.1641.1",
-    "@omniviewdev/runtime": "0.36.1-feature-ui-next.1641.1",
+    "@omniviewdev/kit": "0.36.1-feature-ui-next.1675.1",
+    "@omniviewdev/runtime": "0.36.1-feature-ui-next.1675.1",
     "react": "19.3.1"
   },
   "devDependencies": {
-    "@omniviewdev/vite-plugin": "0.36.1-feature-ui-next.1641.1",
+    "@omniviewdev/vite-plugin": "0.36.1-feature-ui-next.1675.1",
     "@tanstack/react-query": "5.105.0",
     "@types/react": "19.3.0",
     "react-dom": "19.3.1",
