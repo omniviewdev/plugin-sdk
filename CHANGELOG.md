@@ -3,6 +3,42 @@
 The contract changes of each release of the SDK, from the snapshots of its surfaces (pkg/contract/snapshots).
 Written by hack/release.sh; do not edit a section by hand.
 
+## v0.86.1 - 2026-12-27
+
+### Contract changes
+
+No contract changes.
+
+## Notes for plugin authors: v0.86.1
+
+No contract changes. `ov plugin pack`, `check` and `verify` treat the files that a check names differently. (#379)
+
+- A package holds the `docs` page of each check and the `steps` file of each manual fix now. Before, `pack` left them
+  out without a word.
+- The paths start beside `plugin.yaml`, not beside the check pack. A named file that is not there, is over 64 KiB, is a
+  link or not a regular file, or is empty or not UTF-8 is an error. Move the files, or correct their names.
+- `verify` refuses an archive that an earlier `ov` packed without these files.
+- More than 1 MiB of these files in one plugin is a warning: a host keeps no more.
+
+## v0.86.0 - 2026-12-27
+
+### Contract changes
+
+No contract changes.
+
+## Notes for plugin authors: v0.86.0
+
+This release holds removals and one bug fix. No contract changes. Nothing has to change in a plugin unless it wrote one
+of these names itself.
+
+- `sdk.LegacyClientPluginContextInterceptor` is gone: it was deprecated, and `ClientPluginContextInterceptor(log)` is
+  what it called. (#373)
+- A provider that states the trait `bestEffortUpdates`, or a catalog capability with the operation `update`, is refused
+  now. Both were accepted for old providers and granted nothing. A change to an object is `mutationUpdate`, and source
+  updates are `sourceUpdates`. (#373)
+- A crash report of a program built with Go 1.27 names the goroutine that crashed also where goroutines have pprof
+  labels: before, a crash while profiling named another one. (#374)
+
 ## v0.85.0 - 2026-12-27
 
 ### Contract changes

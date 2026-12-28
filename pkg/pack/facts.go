@@ -73,6 +73,8 @@ type Result struct {
 	Written []string
 	// Unverified are the findings of a host check that could not judge all that the plugin uses.
 	Unverified []contract.Finding
+	// Warnings are what the archives hold that a host would not all use.
+	Warnings []contract.Finding
 }
 
 // tools are what Build takes from outside itself.
@@ -148,7 +150,7 @@ func Build(ctx context.Context, opts Options) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	archives, facts, err := p.archives(&opts, uses)
+	archives, facts, warnings, err := p.archives(&opts, uses)
 	if err != nil {
 		return Result{}, err
 	}
@@ -162,7 +164,7 @@ func Build(ctx context.Context, opts Options) (Result, error) {
 	} else {
 		result, err = writeArchives(opts.Out, archives)
 	}
-	result.Unverified = unverified
+	result.Unverified, result.Warnings = unverified, warnings
 	return result, err
 }
 
@@ -561,7 +563,9 @@ type archive struct {
 }
 
 // archives lists each archive with its contract.json, and gives the facts of them all together.
-func (p *plugin) archives(opts *Options, uses []contract.Use) ([]archive, contract.Facts, error) {
+func (p *plugin) archives(opts *Options, uses []contract.Use) (
+	[]archive, contract.Facts, []contract.Finding, error,
+) {
 	manifest := sha256.Sum256(p.manifest)
 	all := contract.Facts{
 		Format: contract.FactsFormat, Plugin: contract.Plugin{ID: p.meta.ID, Version: p.meta.Version},
@@ -573,6 +577,7 @@ func (p *plugin) archives(opts *Options, uses []contract.Use) ([]archive, contra
 		targets = []binaryFile{{platform: "", path: "", record: buildRecord{}}}
 	}
 	out := make([]archive, 0, len(targets))
+	var warnings []contract.Finding
 	for _, target := range targets {
 		src := Source{
 			Dir: opts.Dir, Version: opts.Version, ID: opts.ID, Binary: target.path,
@@ -585,11 +590,13 @@ func (p *plugin) archives(opts *Options, uses []contract.Use) ([]archive, contra
 		}
 		collected, err := Collect(src)
 		if err != nil {
-			return nil, contract.Facts{}, err
+			return nil, contract.Facts{}, nil, err
 		}
 		if err = p.unchanged(collected, target); err != nil {
-			return nil, contract.Facts{}, err
+			return nil, contract.Facts{}, nil, err
 		}
+		// The data files are the same of every target, and so is what is said of them.
+		warnings = collected.Warnings
 		facts := all
 		name := p.meta.ID + ".tar.gz"
 		if target.platform != "" {
@@ -600,14 +607,14 @@ func (p *plugin) archives(opts *Options, uses []contract.Use) ([]archive, contra
 		}
 		data, err := contract.MarshalFacts(facts)
 		if err != nil {
-			return nil, contract.Facts{}, err
+			return nil, contract.Facts{}, nil, err
 		}
 		if err = withinBudget(data); err != nil {
-			return nil, contract.Facts{}, err
+			return nil, contract.Facts{}, nil, err
 		}
 		out = append(out, archive{name: name, members: append(collected.Members, NewMember(contract.FactsFile, data))})
 	}
-	return out, all, nil
+	return out, all, warnings, nil
 }
 
 // unchanged refuses an archive whose manifest or binary is not the one that the facts were made from.

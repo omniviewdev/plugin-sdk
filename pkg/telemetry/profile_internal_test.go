@@ -6,7 +6,6 @@ import (
 	"runtime"
 	"runtime/pprof"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -38,18 +37,20 @@ func inheritedLabels(t *testing.T) string {
 	t.Helper()
 	release := make(chan struct{})
 	ready := make(chan struct{})
-	var exited sync.WaitGroup
-	exited.Add(1)
 	go func() {
-		defer exited.Done()
 		close(ready)
 		<-release
 	}()
 	<-ready
-	defer func() { close(release); exited.Wait() }()
-	var buf strings.Builder
-	require.NoError(t, pprof.Lookup("goroutine").WriteTo(&buf, 1))
-	for _, block := range strings.Split(buf.String(), "\n\n") {
+	// Waits until the goroutine is out of the profile, not only past its last line: one that is still ending keeps its
+	// labels there, and the next call would read those for its own.
+	defer func() {
+		close(release)
+		for strings.Contains(goroutineProfile(t), "inheritedLabels.func1") {
+			runtime.Gosched()
+		}
+	}()
+	for _, block := range strings.Split(goroutineProfile(t), "\n\n") {
 		if strings.Contains(block, "inheritedLabels.func1") {
 			for _, line := range strings.Split(block, "\n") {
 				if strings.Contains(line, "labels:") {
@@ -60,6 +61,13 @@ func inheritedLabels(t *testing.T) string {
 		}
 	}
 	return ""
+}
+
+func goroutineProfile(t *testing.T) string {
+	t.Helper()
+	var buf strings.Builder
+	require.NoError(t, pprof.Lookup("goroutine").WriteTo(&buf, 1))
+	return buf.String()
 }
 
 func TestPhaseSetsAndRestoresLabels(t *testing.T) {
