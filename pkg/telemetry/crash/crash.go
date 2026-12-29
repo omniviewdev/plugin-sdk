@@ -68,6 +68,7 @@ const (
 	extCrash  = ".crash"
 	extMeta   = ".json"
 	extMarker = ".running"
+	extStderr = ".stderr"
 )
 
 const (
@@ -111,6 +112,17 @@ type Options struct {
 	// every goroutine; the default "single" captures the crashing one, and
 	// fatal errors print all anyway).
 	Traceback string
+	// TeeStderr routes this process's stderr through the crash monitor
+	// (StartMonitor only; Install ignores it). The monitor copies every byte
+	// to the original stderr and keeps the last StderrTailBytes (64 KiB) in a
+	// ring. When crash output arrives it writes <session>.stderr next to
+	// <session>.crash, and Collect uses it to fill a fatal error's message
+	// (Report.AttachStderrTail). SIGPIPE is caught, so a dead monitor makes
+	// stderr writes fail with EPIPE. If the monitor exits early, the session
+	// puts the original stderr back and switches to file mode (a crash file in
+	// dir, no stderr tail). Session.Close also restores stderr. Ignored on
+	// platforms without file descriptor duplication (Windows and others).
+	TeeStderr bool
 }
 
 // Session is an installed crash capture for the current process.
@@ -119,6 +131,25 @@ type Session struct {
 	meta   Meta
 	mu     sync.Mutex
 	closed bool
+	tee    *stderrTee // nil unless Options.TeeStderr is active
+}
+
+// monitorGone runs when the crash monitor process has ended. If the session
+// is still open and uses the stderr tee, it restores the original stderr and
+// switches crash output to a file in the same directory.
+func (s *Session) monitorGone() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed || s.tee == nil {
+		return
+	}
+	s.tee.restore()
+	s.tee = nil
+	if setCrashFile(s.dir, s.meta.SessionID) != nil {
+		return
+	}
+	// The monitor is gone: the marker keeps only our pid.
+	_ = writeMarker(s.dir, s.meta.SessionID, s.meta.PID, 0)
 }
 
 // ID returns the session id.
@@ -246,6 +277,8 @@ func (s *Session) Close() error {
 		return nil
 	}
 	_ = debug.SetCrashOutput(nil, debug.CrashOptions{})
+	s.tee.restore()
+	s.tee = nil
 	base := filepath.Join(s.dir, s.meta.SessionID)
 	if err := os.Remove(base + extMarker); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
