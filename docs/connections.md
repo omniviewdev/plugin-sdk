@@ -288,6 +288,54 @@ A certificate authority renewed with the same key leaves the value as it is. A n
 
 A server URL with a user in it gives an empty `Target` (unknown), because `http.origin` refuses it, so a repoint of such a connection goes unseen. Never log the error of `url.Parse`: it can quote the URL, password included.
 
+## Say that a connection now reaches another system, and take the answer
+
+A connection of the same id can come to reach another system than before, and sometimes only a start or a check tells: keys that sign in to another account, a cluster rebuilt behind the same address. You then say what you found. The host holds the connection, asks the person, and gives you their answer with the next start.
+
+**One rule: a yes is for one name.** The name is the text that `Target` has, or would have, for that system. Whether you listed it or found it, the start after the yes carries it, and you follow the connection to that system and to no other.
+
+**Who asks:**
+
+| What changed | Who finds it | What you do |
+|---|---|---|
+| `Target` from one value to another | the host, at the next listing | follow it once the start carries it as the accepted name; return `resourcev2.NewReplaced(target)` to a start that comes before |
+| the system, while `Target` is empty or the same | you, in `CreateClient` or `CheckConnection` | return `resourcev2.NewReplaced(name)` |
+
+The start after either yes carries the name, so a changed `Target` needs no rule of its own: the name that comes is the new `Target`. **Follow the accepted name and nothing else.** Never conclude that the host has compared two `Target`s because you listed both: the yes may have been for a third system, and the host may not have read your last list.
+
+- **Name it with a digest,** made as your `Target` is: at most 128 bytes (`types.MaxConnectionTargetBytes`) of visible ASCII. A name of a cluster or an account may be longer or hold other characters, and is nothing for a host to keep. A name that breaks the rule makes the error `INTERNAL`, and nobody is asked.
+- **Keep on disk what each connection last went to,** with the `Target` it had then. Without that you cannot tell another system after a restart. The host keeps the answer, and no question: after a restart it asks you again with a start that carries nothing.
+- **Do nothing at the other system before the yes,** except the request that tells which system it is.
+- `accepted, asks := resourcev2.AcceptedTarget(ctx)` in `CreateClient`. `accepted` is empty for a start that nobody answered for. It comes with each start until one succeeds.
+- **Set `min_ide_version` in `plugin.yaml` to the first Omniview that hands answers on.** An older one cannot take part: it hears no question from a start, so a connection that you hold there fails every start and nobody is asked. `asks` is `false` on such a host. It is for a plugin that keeps an earlier rule for it, and a new plugin has no use for it.
+
+For Kubernetes, `Target` is the server and its authority (`kubeTarget` above). A cluster rebuilt behind them has another `kube-system` namespace, and only a started client can read its UID:
+
+```go
+// followed is what a connection last went to. The plugin keeps it on its disk, by connection.
+type followed struct{ Target, Cluster string }
+
+// follow says whether the connection may go to the cluster that it leads to now. uid is that of kube-system.
+func follow(ctx context.Context, connection types.Connection, was followed, uid string) (followed, error) {
+	sum := sha256.Sum256([]byte(connection.Target + "\n" + uid))
+	now := followed{Target: connection.Target, Cluster: "sha256:" + hex.EncodeToString(sum[:])}
+	if was == (followed{}) || was.Cluster == now.Cluster {
+		return now, nil // Write it to the disk before you hand out the client.
+	}
+	// The name of what was found: the new Target says it, and where that is as before, the cluster does.
+	name := now.Cluster
+	if now.Target != "" && now.Target != was.Target {
+		name = now.Target
+	}
+	if accepted, _ := resourcev2.AcceptedTarget(ctx); accepted != name {
+		return was, resourcev2.NewReplaced(name)
+	}
+	return now, nil
+}
+```
+
+The SDK states and gates the trait `FeatureConnectionAccepted` by itself.
+
 ## Sign in once, the others come back
 
 Where several connections use one sign-in, a person who signs in again should not have to press each. A plugin says so in `types.Connection.UnpromptedSignIn`, and a host may then start the others once one of them is proven good.

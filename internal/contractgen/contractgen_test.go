@@ -148,7 +148,7 @@ func TestSnapshotsHoldWhatTheCodeStates(t *testing.T) {
 	require.Contains(t, resource, "trait:connectionReadiness")
 	require.Contains(t, resource, "trait:mutationPatch")
 	require.Contains(t, resource, "trait:writes")
-	require.Len(t, withPrefix(resource, "trait:"), 54)
+	require.Len(t, withPrefix(resource, "trait:"), 55)
 
 	credential := keys(byNative["CredentialWire"])
 	require.Contains(t, credential, "trait:credential.material.v1")

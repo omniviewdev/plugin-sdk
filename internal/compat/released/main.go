@@ -115,6 +115,14 @@ func host(address string) error {
 			call(name, fmt.Errorf("status %q", status.Status))
 		}
 	}
+	// A start and a check that find another system: a release is sent the class, and nothing of what was found.
+	for name, ask := range map[string]func(context.Context, string) (types.ConnectionStatus, error){
+		"start moved": resources.StartConnection, "check moved": resources.CheckConnection,
+	} {
+		if _, err = ask(ctx, "moved"); resourcev2.ErrorCode(err) != "RESET_REQUIRED" {
+			call(name, fmt.Errorf("its class is not RESET_REQUIRED: %w", err))
+		}
+	}
 	list, err := sessions.ListPortForwardSessions(pctx)
 	call("list sessions", err)
 	if len(list) == 0 {
@@ -230,6 +238,9 @@ func (provider) GetConnection(_ context.Context, id string) (types.Connection, e
 }
 
 func (provider) StartConnection(_ context.Context, id string) (types.ConnectionStatus, error) {
+	if id == "moved" {
+		return types.ConnectionStatus{}, resourcev2.NewError("RESET_REQUIRED", "")
+	}
 	return pending(id), nil
 }
 
@@ -238,6 +249,9 @@ func (provider) StopConnection(_ context.Context, id string) (types.Connection, 
 }
 
 func (provider) CheckConnection(_ context.Context, id string) (types.ConnectionStatus, error) {
+	if id == "moved" {
+		return types.ConnectionStatus{}, resourcev2.NewError("RESET_REQUIRED", "")
+	}
 	return pending(id), nil
 }
 

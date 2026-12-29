@@ -17,6 +17,7 @@ const (
 	connectionCloseOperation = "close"
 	connectionStateOperation = "state"
 	connectionLoadOperation  = "load"
+	connectionStartOperation = "start"
 )
 
 func (s *server) connection(ctx context.Context, in *resourcepb.ConnectionInput) (*resourcepb.ConnectionOutput, error) {
@@ -37,7 +38,16 @@ func (s *server) connection(ctx context.Context, in *resourcepb.ConnectionInput)
 	if !ok && in.Operation != connectionStateOperation {
 		return nil, unsupported("connection lifecycle unsupported")
 	}
+	asks := announcesFeature(ctx, resourcev2.FeatureConnectionAccepted)
+	if asks {
+		ctx = resourcev2.WithAcceptedTarget(ctx, in.GetAccepted())
+	}
 	value, isStatus, err := invokeConnection(ctx, s.impl, p, in)
+	// isStatus holds of a start, a check and a status read, and only the first two ask the system.
+	found := resourcev2.FoundTarget(err)
+	if found != "" && asks && isStatus && in.GetOperation() != connectionStateOperation {
+		return encodeFound(in.GetId(), found)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -73,7 +83,7 @@ func invokeConnection(
 	case "get":
 		value, err := p.GetConnection(ctx, in.Id)
 		return value, false, err
-	case "start":
+	case connectionStartOperation:
 		value, err := p.StartConnection(ctx, in.Id)
 		return value, true, err
 	case "stop":
@@ -118,6 +128,16 @@ func encodeConnectionResult(
 	return out, nil
 }
 
+// encodeFound is a RESET_REQUIRED that says what was found, for a host that reads it: an error has no place for the
+// token.
+func encodeFound(id, found string) (*resourcepb.ConnectionOutput, error) {
+	var status any = types.ConnectionStatus{
+		Connection: &types.Connection{ID: id}, Status: types.ConnectionStatusFailed, Found: found,
+	}
+	data, err := json.Marshal(status)
+	return &resourcepb.ConnectionOutput{StatusJson: data}, err
+}
+
 func decodeConnection(data []byte, out any) error {
 	if err := resourcev2.ValidateJSON(data); err != nil {
 		return err
@@ -135,11 +155,15 @@ func decodeConnection(data []byte, out any) error {
 }
 
 func (c *Client) connection(ctx context.Context, operation, id string, out any, isStatus bool) error {
+	accepted, err := c.acceptedFor(ctx, operation)
+	if err != nil {
+		return err
+	}
 	r, err := c.call(
 		ctx,
 		&resourcepb.Request{
 			Operation: &resourcepb.Request_Connection{
-				Connection: &resourcepb.ConnectionInput{Operation: operation, Id: id},
+				Connection: &resourcepb.ConnectionInput{Operation: operation, Id: id, Accepted: accepted},
 			},
 		},
 	)
@@ -171,10 +195,40 @@ func (c *Client) connection(ctx context.Context, operation, id string, out any, 
 		return err
 	}
 	if status, ok := out.(*types.ConnectionStatus); ok {
+		if status.Found != "" {
+			return c.replaced(operation, id, status)
+		}
 		*status = saidStatus(*status)
 	}
 	c.received(out)
 	return bindConnectionResult(operation, id, out)
+}
+
+// acceptedFor is the token of a person's answer that goes with a start: none to a plugin that does not read it.
+func (c *Client) acceptedFor(ctx context.Context, operation string) (string, error) {
+	accepted, _ := resourcev2.AcceptedTarget(ctx)
+	if operation != connectionStartOperation || accepted == "" || !c.announces(resourcev2.FeatureConnectionAccepted) {
+		return "", nil
+	}
+	features, err := c.negotiateFeatures(ctx)
+	if err != nil || !features.Has(resourcev2.FeatureConnectionAccepted) {
+		return "", err
+	}
+	return accepted, nil
+}
+
+// replaced takes the status of encodeFound back to its error. It is no status of a client, and out is left empty.
+func (c *Client) replaced(operation, id string, status *types.ConnectionStatus) error {
+	found := status.Found
+	err := bindConnectionResult(operation, id, status)
+	*status = types.ConnectionStatus{}
+	if err != nil {
+		return err
+	}
+	if !c.announces(resourcev2.FeatureConnectionAccepted) {
+		return resourcev2.NewError("RESET_REQUIRED", "The connection reaches another system.")
+	}
+	return resourcev2.NewReplaced(found)
 }
 
 func bindConnectionResult(operation, id string, result any) error {
@@ -248,7 +302,7 @@ func (c *Client) GetConnection(ctx context.Context, id string) (types.Connection
 // StartConnection starts the selected configured generation.
 func (c *Client) StartConnection(ctx context.Context, id string) (types.ConnectionStatus, error) {
 	var out types.ConnectionStatus
-	err := c.connection(ctx, "start", id, &out, true)
+	err := c.connection(ctx, connectionStartOperation, id, &out, true)
 	return out, err
 }
 

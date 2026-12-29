@@ -4810,9 +4810,12 @@ func (*Request_Features) isRequest_Operation() {}
 func (*Request_Write) isRequest_Operation() {}
 
 type ConnectionInput struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Operation     string                 `protobuf:"bytes,1,opt,name=operation,proto3" json:"operation,omitempty"`
-	Id            string                 `protobuf:"bytes,2,opt,name=id,proto3" json:"id,omitempty"`
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	Operation string                 `protobuf:"bytes,1,opt,name=operation,proto3" json:"operation,omitempty"`
+	Id        string                 `protobuf:"bytes,2,opt,name=id,proto3" json:"id,omitempty"`
+	// accepted is, on a start, the name of the system that a person has answered for (FeatureConnectionAccepted). A host
+	// sends it only to a plugin that states the trait.
+	Accepted      string `protobuf:"bytes,3,opt,name=accepted,proto3" json:"accepted,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -4857,6 +4860,13 @@ func (x *ConnectionInput) GetOperation() string {
 func (x *ConnectionInput) GetId() string {
 	if x != nil {
 		return x.Id
+	}
+	return ""
+}
+
+func (x *ConnectionInput) GetAccepted() string {
+	if x != nil {
+		return x.Accepted
 	}
 	return ""
 }
@@ -6143,10 +6153,11 @@ const file_proto_resource_v2_domain_proto_rawDesc = "" +
 	"connection\x12B\n" +
 	"\bfeatures\x18\t \x01(\v2$.omniview.resource.v2.FeatureRequestH\x00R\bfeatures\x128\n" +
 	"\x05write\x18\v \x01(\v2 .omniview.resource.v2.WriteInputH\x00R\x05writeB\v\n" +
-	"\toperationJ\x04\b\x02\x10\x03R\acatalog\"?\n" +
+	"\toperationJ\x04\b\x02\x10\x03R\acatalog\"[\n" +
 	"\x0fConnectionInput\x12\x1c\n" +
 	"\toperation\x18\x01 \x01(\tR\toperation\x12\x0e\n" +
-	"\x02id\x18\x02 \x01(\tR\x02id\"\\\n" +
+	"\x02id\x18\x02 \x01(\tR\x02id\x12\x1a\n" +
+	"\baccepted\x18\x03 \x01(\tR\baccepted\"\\\n" +
 	"\x10ConnectionOutput\x12'\n" +
 	"\x0fconnection_json\x18\x01 \x01(\fR\x0econnectionJson\x12\x1f\n" +
 	"\vstatus_json\x18\x02 \x01(\fR\n" +

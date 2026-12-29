@@ -233,6 +233,9 @@ func (c *Controller[T]) acquire(
 		deadline, _ := spanCtx.Deadline()
 		hookCtx = s.credentials(ctx, deadline)
 	}
+	if accepted, asks := AcceptedTarget(spanCtx); asks {
+		hookCtx = WithAcceptedTarget(hookCtx, accepted)
+	}
 	res.client, res.err = c.cfg.Lifecycle.CreateClient(hookCtx, connection)
 	if res.err == nil && res.client == nil {
 		res.err = NewError("INTERNAL", "CreateClient returned a nil client.")

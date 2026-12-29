@@ -1,14 +1,14 @@
 {
   "id": "sdk/resource@5",
   "native": "ResourceWire",
-  "revision": 28,
+  "revision": 29,
   "kind": [
     "proto",
     "wire-json",
     "traits"
   ],
   "direction": "both",
-  "digest": "sha256:0b681e948857cde27a14e143b2b6352acb77c68d008c15616f21e4dcda6780f5",
+  "digest": "sha256:a57006cac3dce7dc89024240b4aa1c4efdca60a075ad5e6dee42d064f192b2d1",
   "items": [
     {
       "key": "enum:omniview.sdk.common.v1.ConnectionAutoConnectRetry",
@@ -341,6 +341,10 @@
     {
       "key": "field:omniview.resource.v2.ConditionsHint.without_status=7:singular:bool:json=withoutStatus",
       "since": 9
+    },
+    {
+      "key": "field:omniview.resource.v2.ConnectionInput.accepted=3:singular:string:json=accepted",
+      "since": 29
     },
     {
       "key": "field:omniview.resource.v2.ConnectionInput.id=2:singular:string:json=id",
@@ -2427,6 +2431,10 @@
       "since": 9
     },
     {
+      "key": "negotiated:trait:connectionAccepted",
+      "since": 29
+    },
+    {
       "key": "negotiated:trait:connectionClientId",
       "since": 23
     },
@@ -3775,6 +3783,10 @@
       "since": 1
     },
     {
+      "key": "prop:types.ConnectionStatus.found:string:optional",
+      "since": 29
+    },
+    {
       "key": "prop:types.ConnectionStatus.place:string:optional",
       "since": 27
     },
@@ -3953,6 +3965,10 @@
     {
       "key": "trait:conditionsWithoutStatus",
       "since": 9
+    },
+    {
+      "key": "trait:connectionAccepted",
+      "since": 29
     },
     {
       "key": "trait:connectionBrowser",

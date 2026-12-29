@@ -74,6 +74,9 @@ func TestReleasesAndThisSDKReadEachOther(t *testing.T) {
 				require.Equal(t, networker.ReasonTargetScaledToZero, refusedStart(t, address))
 				require.Equal(t, types.ConnectionWaitsForLogin, checked(t, address))
 				require.Equal(t, oneClient, started(t, address))
+				found, follows := answered(t, address)
+				require.Equal(t, movedTo, found)
+				require.True(t, follows)
 				sent, _ := readWithThisSDK(t, address)
 				streamWithThisSDK(t, address)
 				maps.Copy(sent, answers.all())
@@ -95,6 +98,9 @@ func TestReleasesAndThisSDKReadEachOther(t *testing.T) {
 				require.Equal(t, networker.ReasonUnspecified, refusedStart(t, address))
 				require.Empty(t, checked(t, address))
 				require.Empty(t, started(t, address))
+				token, goes := answered(t, address)
+				require.Empty(t, token)
+				require.False(t, goes)
 			})
 		})
 	}
@@ -383,7 +389,10 @@ func (provider) GetConnection(_ context.Context, id string) (types.Connection, e
 	return types.Connection{ID: id}, nil
 }
 
-func (provider) StartConnection(_ context.Context, id string) (types.ConnectionStatus, error) {
+func (provider) StartConnection(ctx context.Context, id string) (types.ConnectionStatus, error) {
+	if accepted, _ := resourcev2.AcceptedTarget(ctx); id == "moved" && accepted != movedTo {
+		return types.ConnectionStatus{}, resourcev2.NewReplaced(movedTo)
+	}
 	status := pending(id)
 	status.ClientID = oneClient
 	return status, nil
@@ -402,6 +411,9 @@ func (provider) StopConnection(_ context.Context, id string) (types.Connection, 
 }
 
 func (provider) CheckConnection(_ context.Context, id string) (types.ConnectionStatus, error) {
+	if id == "moved" {
+		return types.ConnectionStatus{}, resourcev2.NewReplaced(movedTo)
+	}
 	return pending(id), nil
 }
 
@@ -439,6 +451,24 @@ func started(t *testing.T, address string) string {
 	require.NoError(t, err)
 	require.Equal(t, types.ConnectionStatusPending, status.Status)
 	return status.ClientID
+}
+
+// movedTo is what the plugin of this SDK finds behind the connection "moved".
+const movedTo = "sha256:another"
+
+// answered is what a host of this SDK reads of a connection that reaches another system: what its check found, and
+// whether the start that a person has answered for goes there.
+func answered(t *testing.T, address string) (string, bool) {
+	t.Helper()
+	client := dialConnections(t, address)
+	client.Announce(resourcev2.FeatureConnectionAccepted)
+	_, checked := client.CheckConnection(t.Context(), "moved")
+	require.Equal(t, "RESET_REQUIRED", resourcev2.ErrorCode(checked))
+	_, err := client.StartConnection(resourcev2.WithAcceptedTarget(t.Context(), movedTo), "moved")
+	if err != nil {
+		require.Equal(t, "RESET_REQUIRED", resourcev2.ErrorCode(err), "it is refused for the move, and not for the answer")
+	}
+	return resourcev2.FoundTarget(checked), err == nil
 }
 
 func dialConnections(t *testing.T, address string) *resourceplugin.Client {
@@ -599,13 +629,16 @@ func readWithThisSDK(t *testing.T, address string) (map[protoreflect.FullName]bo
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = conn.Close() })
 	resources := resourceplugin.NewClient(conn)
-	resources.Announce(resourcev2.FeatureActionPlan)
+	resources.Announce(resourcev2.FeatureActionPlan, resourcev2.FeatureConnectionAccepted)
 	features, err := resources.Features(t.Context())
 	require.NoError(t, err)
 	// A plugin of a release that does not plan is asked for none.
 	if features.Has(resourcev2.FeatureActionPlan) {
 		planWithThisSDK(t, resources)
 	}
+	// A plugin of a release that reads no answer is sent none.
+	_, err = resources.StartConnection(resourcev2.WithAcceptedTarget(t.Context(), movedTo), "one")
+	require.NoError(t, err)
 	route := resourcev2.AccessRoute{Connection: "one"}
 	catalog, err := resources.Catalog(t.Context(), resourcev2.CatalogRequest{Route: route})
 	require.NoError(t, err)

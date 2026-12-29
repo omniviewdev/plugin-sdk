@@ -7,8 +7,9 @@ import (
 )
 
 const (
-	errorCodeInternal    = "INTERNAL"
-	errorCodeUnsupported = "UNSUPPORTED"
+	errorCodeInternal      = "INTERNAL"
+	errorCodeUnsupported   = "UNSUPPORTED"
+	errorCodeResetRequired = "RESET_REQUIRED"
 )
 
 // ResourceOperationError preserves provider classification across the resource

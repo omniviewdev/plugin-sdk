@@ -261,6 +261,13 @@ const (
 	// only on calls that announce it: a host from before it refuses a status that carries one, so it is sent the
 	// status without it.
 	FeatureConnectionClientID Feature = "connectionClientId"
+	// FeatureConnectionAccepted is announced by a host that keeps the name in NewReplaced with the question it asks a
+	// person, and gives it to the start that follows their answer (WithAcceptedTarget). A plugin sends that name only on
+	// calls that announce it: a host from before it is sent the plain RESET_REQUIRED. The SDK of a plugin states it by
+	// itself, and a host sends an accepted name only to a plugin that states it: one from before it refuses the field.
+	// It asks the host to hold the connection until a person answered, so the host announces it with
+	// plugin.Client.Announce. The SDK announces it for no host.
+	FeatureConnectionAccepted Feature = "connectionAccepted"
 	// FeatureAgentValues is announced by a host that reads
 	// ResourceType.AgentValues. A plugin sends the member only on calls that
 	// announce it, so a host that predates it never receives a field its strict
@@ -361,6 +368,7 @@ var knownFeatures = []Feature{
 	FeatureConditionsWithoutStatus,
 	FeatureActionFormHints,
 	FeatureConnectionTarget,
+	FeatureConnectionAccepted,
 	FeatureConnectionUnpromptedSignIn,
 	FeatureDeletesContents,
 	FeatureSessionProgress,
@@ -412,6 +420,7 @@ var negotiatedFeatures = []Feature{
 	FeatureConditionsWithoutStatus,
 	FeatureActionFormHints,
 	FeatureConnectionTarget,
+	FeatureConnectionAccepted,
 	FeatureConnectionUnpromptedSignIn,
 	FeatureDeletesContents,
 	FeatureSessionProgress,
