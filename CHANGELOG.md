@@ -3,6 +3,28 @@
 The contract changes of each release of the SDK, from the snapshots of its surfaces (pkg/contract/snapshots).
 Written by hack/release.sh; do not edit a section by hand.
 
+## v0.87.0 - 2026-12-30
+
+### Contract changes
+
+No contract changes.
+
+## Notes for plugin authors: v0.87.0
+
+The SDK is licensed under Apache-2.0 from this version on. No contract changes. Nothing has to change in a plugin.
+
+- **License.** v0.87.0 is the first version under the Apache License, Version 2.0. v0.86.1 and earlier stay under the
+  AGPL-3.0: the `LICENSE` file of each tag applies to it. A `NOTICE` that lists the SDK with its license needs the new
+  one. (#382)
+- **UI template.** `ov plugin new` writes a tab with `defineOffer` in place of `defineViewOffer`, and pins
+  `@omniviewdev/kit`, `@omniviewdev/runtime` and `@omniviewdev/vite-plugin` at 0.38.0. A plugin that exists already is
+  not changed by it. (#375)
+- **Views in TypeScript.** `docs/ov.md` says how a plugin with a `ui/` writes a view as `<name>.view.ts`, from which the
+  build writes the YAML. (#377)
+- **`NativeAuthorityHint`.** The docs say now what a host relies on: the `ID` is the same in the next process of the
+  plugin and changes only with the system. Omniview may ask the person when it changes. Do not make an `ID` up for a
+  process; leave the hint out where nothing native says one. (#381)
+
 ## v0.86.1 - 2026-12-27
 
 ### Contract changes
