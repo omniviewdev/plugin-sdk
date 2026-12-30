@@ -185,9 +185,9 @@ func moving(t *testing.T, at int32) (*Client, *atomic.Int32, *atomic.Int32) {
 	place.Store(new("A"))
 	var calls, handled atomic.Int32
 	calls.Store(math.MaxInt16)
-	stored := func() (resourcev2.RunReport, error) {
+	stored := func() resourcev2.RunReport {
 		handled.Add(1)
-		return resourcev2.Stored(resourcev2.Record{}), nil
+		return resourcev2.Stored(resourcev2.Record{})
 	}
 	cfg := noteConfig(&noteClient{}, true)
 	cfg.Lifecycle.Reached = func(context.Context, *noteClient) (string, error) { return *place.Load(), nil }
@@ -200,10 +200,10 @@ func moving(t *testing.T, at int32) (*Client, *atomic.Int32, *atomic.Int32) {
 		return resourcev2.Registration[noteClient]{
 			Type: "note", CreateFacts: harmless,
 			Create: func(context.Context, *noteClient, resourcev2.WriteRequest) (resourcev2.RunReport, error) {
-				return stored()
+				return stored(), nil
 			},
 			ObserveRun: func(context.Context, *noteClient, resourcev2.RunRef) (resourcev2.RunReport, error) {
-				return stored()
+				return stored(), nil
 			},
 		}, nil
 	}
