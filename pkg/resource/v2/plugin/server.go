@@ -112,8 +112,8 @@ func callHandler(
 	if err := dec(e); err != nil {
 		return nil, rpcError(invalid("malformed resource request"))
 	}
-	if e.err != nil {
-		return nil, rpcError(e.err)
+	if e.err != nil { // Such as a member of a later release. Nothing was dispatched.
+		return nil, rpcError(actionoutcome.MarkRefused(e.err))
 	}
 	handler := func(ctx context.Context, r any) (any, error) {
 		owner, ownerOK := srv.(*server)
@@ -155,8 +155,13 @@ func (s *server) Call(ctx context.Context, r *resourcepb.Request) (*resourcepb.R
 	case *resourcepb.Request_Get,
 		*resourcepb.Request_Enumerate,
 		*resourcepb.Request_NativeQuery,
+		*resourcepb.Request_Write,
 		*resourcepb.Request_Mutate:
-		if routeErr := s.checkCatalogRoute(ctx, finiteRoute(r)); routeErr != nil {
+		if s.began(r) { // Its first answer comes back. A refusal would be read as proof that nothing was written.
+			break
+		}
+		// Asked again after the check: the same run can have begun by another call meanwhile.
+		if routeErr := s.checkCatalogRoute(ctx, finiteRoute(r)); routeErr != nil && !s.began(r) {
 			return nil, rpcErrorContext(ctx, "call", refused(s.classify(routeErr)))
 		}
 	}
@@ -165,6 +170,7 @@ func (s *server) Call(ctx context.Context, r *resourcepb.Request) (*resourcepb.R
 	case *resourcepb.Request_Get,
 		*resourcepb.Request_Enumerate,
 		*resourcepb.Request_NativeQuery,
+		*resourcepb.Request_Write,
 		*resourcepb.Request_Mutate:
 		// How a write ended stays what it was when the catalog moved meanwhile.
 		if write {
@@ -212,6 +218,9 @@ func (s *server) Call(ctx context.Context, r *resourcepb.Request) (*resourcepb.R
 	if !announcesFeature(ctx, resourcev2.FeatureDeletesContents) {
 		withoutDeletesContents(out)
 	}
+	if !announcesFeature(ctx, resourcev2.FeatureWrites) {
+		withoutWrites(out)
+	}
 	if !announcesFeature(ctx, resourcev2.FeatureTypePlural) {
 		withoutTypePlural(out)
 	}
@@ -251,6 +260,8 @@ func isWrite(r *resourcepb.Request) bool {
 	switch op := r.GetOperation().(type) {
 	case *resourcepb.Request_Mutate:
 		return !op.Mutate.GetDryRun()
+	case *resourcepb.Request_Write:
+		return true
 	case *resourcepb.Request_Action:
 		return !op.Action.GetDryRun() && !op.Action.GetPlan()
 	default:
@@ -300,6 +311,8 @@ func (s *server) dispatch(ctx context.Context, r *resourcepb.Request) (*resource
 		return s.dispatchNativeQuery(ctx, op)
 	case *resourcepb.Request_Mutate:
 		return s.dispatchMutate(ctx, op)
+	case *resourcepb.Request_Write:
+		return s.dispatchWrite(ctx, op.Write)
 	case *resourcepb.Request_Action:
 		return s.dispatchAction(ctx, op)
 	case *resourcepb.Request_Connection:

@@ -54,4 +54,5 @@ func ProjectDelegatedCatalog(ctx context.Context, out *resourcepb.Response) {
 	// announced: the consumer could not use it, and one built before the member refuses it.
 	withoutMutationDryRun(out)
 	withoutMutationPatch(out)
+	withoutWrites(out) // The same holds for a create: a borrowed connection has none.
 }

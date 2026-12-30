@@ -212,6 +212,8 @@ message ResourceType {
   // What more than one of the type is called, such as "Network Policies". Sent only on calls that announce the
   // typePlural feature, so a receiver that predates the field never sees it.
   string plural = 24;
+  // What a write of the type says before anybody presses. Sent only on calls that announce "writes".
+  repeated WriteDeclaration writes = 25;
 }
 
 // FieldPath names one place in the body of a record by its plain keys, from the
@@ -599,6 +601,8 @@ message Request {
     ActionInput action = 7;
     ConnectionInput connection = 8;
     FeatureRequest features = 9;
+    // write begins one write. A host sends it only to a plugin that stated "writes", and once.
+    WriteInput write = 11;
   }
 }
 
@@ -627,10 +631,88 @@ message Response {
     bytes preview_json = 8;
     // plan is the answer to an action with plan set, and to no other.
     ActionPlan plan = 9;
+    // run answers write. It is a report or a refusal, and never a pause.
+    RunAnswer run = 10;
   }
+}
+
+// WriteDeclaration is what one verb says before anybody presses. consent_json is read strictly: a member or a word that
+// a host does not know takes the verb away from that host, and never the catalog. hints_json is read leniently.
+message WriteDeclaration {
+  string verb = 1;
+  bytes consent_json = 2;
+  bytes hints_json = 3;
+}
+
+// WriteHead is what was asked, without the body. The host saves it before the send and every later call carries it.
+// Planned and not used: action = 7, reference = 8, revision = 9, options = 10, from = 11, accept = 12, prepared = 13,
+// previous = 14, objects = 16. A host sends a new member only when it is used, and an older plugin then refuses the write
+// before its handler.
+message WriteHead {
+  AccessRoute route = 1;
+  // 26 of [A-Z2-7]. Made by the host and never used again.
+  string run_id = 2;
+  string verb = 3;
+  TypeActionTarget target = 4;
+  // What the person called the object. Empty when the backend names it.
+  string name = 5;
+  // ConnectionStatus.place as the question showed it. Empty when the plugin has no hook for it.
+  string place = 6;
+}
+
+message WriteInput {
+  WriteHead head = 1;
+  Value input = 2;
+}
+
+// RunHandle finds work again. It is a secret. No field here may be called "version": the admission reads that name as
+// the version of the wire.
+message RunHandle {
+  uint32 format = 1;
+  bytes data = 2;
+}
+
+// ObserveRunRequest names a run to a plugin that may never have heard of it.
+message ObserveRunRequest {
+  WriteHead head = 1;
+  RunHandle handle = 2;
+}
+
+// RunReport is a snapshot. The record is an encoded Record: one that cannot be read costs itself and not the report.
+message RunReport {
+  bytes report_json = 1;
+  bytes record = 2;
+  RunHandle handle = 3;
+}
+
+// RunRefusal is proof that nothing was changed and nothing will be.
+message RunRefusal {
+  string code = 1;
+  string message = 2;
+  string word = 3;
+  repeated FieldProblem fields = 4;
+  // The handler of the plugin was reached. False: nothing left the SDK.
+  bool asked = 5;
+}
+
+message FieldProblem {
+  string path = 1;
+  string message = 2;
+}
+
+message RunAnswer {
+  oneof answer {
+    RunReport report = 1;
+    RunRefusal refused = 2;
+    // Why nobody could look at this run now. It says nothing of the run.
+    string paused = 3;
+  }
+}
+
+message ObserveRunResponse {
+  RunAnswer answer = 1;
 }
 
 service ResourceProvider {
   rpc Call(Request) returns (Response);
 }
-

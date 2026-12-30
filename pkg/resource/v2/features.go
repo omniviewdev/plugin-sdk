@@ -217,6 +217,9 @@ const (
 	// FeatureLeavingField is announced by a host that reads TypePresentation.LeavingField. A plugin sends the member
 	// only on calls that announce it, so a host from before it is never sent a field its strict admission would refuse.
 	FeatureLeavingField Feature = "leavingField"
+	// FeatureWrites says that a plugin serves the arm write and ObserveRun, and that a host sends them and reads
+	// ResourceType.Writes and types.ConnectionStatus.Place.
+	FeatureWrites Feature = "writes"
 	// FeatureConditionsWithoutStatus is announced by a host that reads
 	// ConditionsHint.WithoutStatus. A plugin sends a hint that says it only on calls that
 	// announce it: a host from before the field refuses the whole catalog that carries
@@ -371,6 +374,7 @@ var knownFeatures = []Feature{
 	FeatureStreamWriteProof,
 	FeatureConnectionClientID,
 	FeatureLeavingField,
+	FeatureWrites,
 }
 
 // KnownFeatures returns every transport trait that this SDK announces or states, in the order of the table. Each call
@@ -421,6 +425,7 @@ var negotiatedFeatures = []Feature{
 	FeatureStreamWriteProof,
 	FeatureConnectionClientID,
 	FeatureLeavingField,
+	FeatureWrites,
 }
 
 // NegotiatedFeatures returns the traits that are announced before they are stated, in the order of the table. Each

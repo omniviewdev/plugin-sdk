@@ -49,6 +49,7 @@ var extensionFeatures = []resourcev2.Feature{
 	resourcev2.FeatureStreamWriteProof, resourcev2.FeatureConnectionClientID,
 	resourcev2.FeatureLeavingField,
 	resourcev2.FeatureActionFormPaths,
+	resourcev2.FeatureWrites,
 }
 
 // dutyFeatures are the traits that ask a host to do something with what it is sent. A host that does not do it would

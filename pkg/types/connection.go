@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -417,6 +418,33 @@ type ConnectionStatus struct {
 	// client, different is another one, and empty is not said. It is 1 to 64 of [A-Za-z0-9._-], holds no secret and is
 	// derived from none.
 	ClientID string `budget:"free-when-absent" json:"clientId,omitempty"`
+	// Place is the account or cluster that the client of a CONNECTED status reaches, as Lifecycle.Reached said when this
+	// status was made. PlaceState is PlaceReached with a Place, PlaceNotKnown when it could not be read, and empty when
+	// the plugin cannot tell. Both travel only to a host that announced resourcev2.FeatureWrites.
+	Place      string `budget:"free-when-absent" json:"place,omitempty"`
+	PlaceState string `budget:"free-when-absent" json:"placeState,omitempty"`
+}
+
+const (
+	PlaceReached  = "reached"
+	PlaceNotKnown = "notKnown"
+	// MaxPlaceBytes bounds ConnectionStatus.Place.
+	MaxPlaceBytes = 128
+)
+
+// ValidPlace reports whether text can be a Place: 1 to MaxPlaceBytes visible ASCII characters, and neither a URL nor
+// user:password@, which hold a password.
+func ValidPlace(text string) bool {
+	for i := range len(text) {
+		if text[i] < 0x21 || text[i] > 0x7e {
+			return false
+		}
+	}
+	before, _, login := strings.Cut(strings.TrimPrefix(text, "//"), "@")
+	if login && strings.Contains(before, ":") && !strings.Contains(before, "/") {
+		return false
+	}
+	return text != "" && len(text) <= MaxPlaceBytes && !strings.Contains(text, "://")
 }
 
 // ConnectionWait is what a connection that is PENDING waits for: a code, and never words. The

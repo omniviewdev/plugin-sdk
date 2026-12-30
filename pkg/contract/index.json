@@ -174,14 +174,14 @@
     {
       "id": "sdk/resource@5",
       "native": "ResourceWire",
-      "revision": 26,
+      "revision": 28,
       "kind": [
         "proto",
         "wire-json",
         "traits"
       ],
       "direction": "both",
-      "digest": "sha256:6aaa120b62f020691df3ec6e0e2ef55f849cb3dbb5c04ae89e644b5e4bf1bfa5",
+      "digest": "sha256:0b681e948857cde27a14e143b2b6352acb77c68d008c15616f21e4dcda6780f5",
       "items": [
         {
           "key": "enum:omniview.sdk.common.v1.ConnectionAutoConnectRetry",
@@ -368,6 +368,10 @@
           "since": 1
         },
         {
+          "key": "message:omniview.resource.v2.FieldProblem",
+          "since": 27
+        },
+        {
           "key": "message:omniview.resource.v2.GetInput",
           "since": 1
         },
@@ -422,6 +426,14 @@
         {
           "key": "message:omniview.resource.v2.NullValue",
           "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.ObserveRunRequest",
+          "since": 27
+        },
+        {
+          "key": "message:omniview.resource.v2.ObserveRunResponse",
+          "since": 27
         },
         {
           "key": "message:omniview.resource.v2.OneOfScope",
@@ -506,6 +518,22 @@
         {
           "key": "message:omniview.resource.v2.Response",
           "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.RunAnswer",
+          "since": 27
+        },
+        {
+          "key": "message:omniview.resource.v2.RunHandle",
+          "since": 27
+        },
+        {
+          "key": "message:omniview.resource.v2.RunRefusal",
+          "since": 27
+        },
+        {
+          "key": "message:omniview.resource.v2.RunReport",
+          "since": 27
         },
         {
           "key": "message:omniview.resource.v2.SchemaBinding",
@@ -646,6 +674,18 @@
         {
           "key": "message:omniview.resource.v2.ValueEntry",
           "since": 1
+        },
+        {
+          "key": "message:omniview.resource.v2.WriteDeclaration",
+          "since": 27
+        },
+        {
+          "key": "message:omniview.resource.v2.WriteHead",
+          "since": 27
+        },
+        {
+          "key": "message:omniview.resource.v2.WriteInput",
+          "since": 27
         },
         {
           "key": "message:omniview.sdk.common.v1.ActionTargetBuilder",
@@ -816,12 +856,20 @@
           "since": 2
         },
         {
+          "key": "negotiated:trait:writes",
+          "since": 27
+        },
+        {
           "key": "rpc:omniview.resource.v2.ResourceAncillary.Call:omniview.resource.v2.AncillaryRequest->omniview.resource.v2.AncillaryResponse",
           "since": 1
         },
         {
           "key": "rpc:omniview.resource.v2.ResourceAncillary.CancelAction:omniview.resource.v2.CancelActionRequest->omniview.resource.v2.CancelActionResponse",
           "since": 1
+        },
+        {
+          "key": "rpc:omniview.resource.v2.ResourceAncillary.ObserveRun:omniview.resource.v2.ObserveRunRequest->omniview.resource.v2.ObserveRunResponse",
+          "since": 27
         },
         {
           "key": "rpc:omniview.resource.v2.ResourceAncillary.StreamAction:omniview.resource.v2.ActionStreamRequest->*omniview.resource.v2.ActionStreamEvent",
@@ -1058,6 +1106,10 @@
         {
           "key": "trait:typePresentation",
           "since": 0
+        },
+        {
+          "key": "trait:writes",
+          "since": 27
         }
       ]
     },

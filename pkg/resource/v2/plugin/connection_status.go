@@ -17,6 +17,12 @@ func saidStatus(status types.ConnectionStatus) types.ConnectionStatus {
 	if status.ClientID != "" && resourcev2.ValidateOperationID(status.ClientID) != nil {
 		status.ClientID = ""
 	}
+	if status.PlaceState != types.PlaceReached || !types.ValidPlace(status.Place) {
+		status.Place = ""
+		if status.PlaceState != "" { // A word of a later release, or a place that is none: not known.
+			status.PlaceState = types.PlaceNotKnown
+		}
+	}
 	return status
 }
 
@@ -32,6 +38,9 @@ func statusForHost(ctx context.Context, value any) any {
 	}
 	if !announcesFeature(ctx, resourcev2.FeatureConnectionClientID) {
 		status.ClientID = ""
+	}
+	if !announcesFeature(ctx, resourcev2.FeatureWrites) {
+		status.Place, status.PlaceState = "", ""
 	}
 	return saidStatus(status)
 }

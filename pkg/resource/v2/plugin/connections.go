@@ -7,6 +7,7 @@ import (
 	"io"
 	"time"
 
+	"github.com/omniviewdev/plugin-sdk/internal/withoutplace"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
@@ -51,6 +52,9 @@ func invokeConnection(
 ) (any, bool, error) {
 	if in.Operation != connectionLoadOperation && in.Id == "" {
 		return nil, false, invalid("missing connection id")
+	}
+	if !announcesFeature(ctx, resourcev2.FeatureWrites) { // It cannot read the account, so nobody is asked for it.
+		ctx = withoutplace.Mark(ctx)
 	}
 	switch in.Operation {
 	case connectionStateOperation:

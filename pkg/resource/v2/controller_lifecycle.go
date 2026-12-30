@@ -7,10 +7,11 @@ import (
 	"fmt"
 	"runtime/debug"
 
-	"github.com/omniviewdev/plugin-sdk/internal/obs"
-	"github.com/omniviewdev/plugin-sdk/pkg/types"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
+
+	"github.com/omniviewdev/plugin-sdk/internal/obs"
+	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
 
 func (c *Controller[T]) routeContext(
@@ -327,7 +328,9 @@ func (c *Controller[T]) StartConnection(ctx context.Context, id string) (status 
 	}
 	connection = cloneConnection(connection)
 	lifecycleLogger().Infow(ctx, "connection started", "connection_id", id)
-	return types.ConnectionStatus{Connection: &connection, Status: types.ConnectionStatusConnected, ClientID: s.id}, nil
+	return c.placed(ctx, types.ConnectionStatus{
+		Connection: &connection, Status: types.ConnectionStatusConnected, ClientID: s.id,
+	}), nil
 }
 
 // startSlotLocked publishes one pending generation under mu. stopSlot owns its
@@ -491,7 +494,11 @@ func (c *Controller[T]) GetConnectionStatus(ctx context.Context, id string) (typ
 	}
 	c.mu.Unlock()
 	owned := cloneConnection(connection)
-	return types.ConnectionStatus{Connection: &owned, Status: state, ClientID: clientID}, nil
+	status := types.ConnectionStatus{Connection: &owned, Status: state, ClientID: clientID}
+	if c.cfg.reaches() { // This call asks nobody.
+		status.PlaceState = types.PlaceNotKnown
+	}
+	return status, nil
 }
 
 // CheckConnection optionally probes a configured profile under an active lease.
@@ -512,7 +519,7 @@ func (c *Controller[T]) CheckConnection(ctx context.Context, id string) (status 
 	c.mu.Unlock()
 	if s == nil {
 		connection = cloneConnection(connection)
-		return types.ConnectionStatus{Connection: &connection, Status: types.ConnectionStatusDisconnected}, nil
+		return c.placed(ctx, types.ConnectionStatus{Connection: &connection, Status: types.ConnectionStatusDisconnected}), nil
 	}
 	ctx, client, done, err := c.lease(ctx, AccessRoute{Connection: id})
 	if err != nil {
@@ -524,9 +531,9 @@ func (c *Controller[T]) CheckConnection(ctx context.Context, id string) (status 
 	// The leased client is the one that is checked: s may have retired since.
 	held, _ := ctx.Value(catalogSlotKey{}).(*clientSlot[T])
 	if c.cfg.Lifecycle.CheckConnection == nil {
-		return types.ConnectionStatus{
+		return c.placed(ctx, types.ConnectionStatus{
 			Connection: &connection, Status: types.ConnectionStatusConnected, ClientID: held.id,
-		}, nil
+		}), nil
 	}
 	status, err = c.cfg.Lifecycle.CheckConnection(ctx, connection, client)
 	if err == nil {
@@ -541,6 +548,10 @@ func (c *Controller[T]) CheckConnection(ctx context.Context, id string) (status 
 		status.Connection = &owned
 	}
 	status.ClientID = held.id
+	status.Place, status.PlaceState = "", ""
+	if err == nil {
+		status = c.placed(ctx, status)
+	}
 	return status, err
 }
 

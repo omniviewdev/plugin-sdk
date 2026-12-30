@@ -105,7 +105,7 @@ func (c *Client) call(
 	ctx context.Context, r *resourcepb.Request, opts ...grpc.CallOption,
 ) (*resourcepb.Response, error) {
 	finiteOrCatalog := r.GetCatalogRequest() != nil || r.GetGet() != nil || r.GetEnumerate() != nil ||
-		r.GetNativeQuery() != nil || r.GetMutate() != nil
+		r.GetNativeQuery() != nil || r.GetMutate() != nil || r.GetWrite() != nil
 	if finiteOrCatalog && c.featureMode.Load() == 0 {
 		if _, err := c.negotiateFeatures(ctx); err != nil {
 			return nil, unsent(err)

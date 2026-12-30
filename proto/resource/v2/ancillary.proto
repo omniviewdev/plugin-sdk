@@ -198,6 +198,9 @@ message ScopeValuesStreamEvent {
 }
 
 service ResourceAncillary {
+ // ObserveRun reads how one run stands. It changes nothing and names no catalog revision. A host asks for each run by
+ // itself: a slow, a large or an unreadable one then costs only itself.
+ rpc ObserveRun(ObserveRunRequest) returns (ObserveRunResponse);
  rpc Call(AncillaryRequest) returns (AncillaryResponse);
  rpc WatchConnections(AncillaryRequest) returns (stream ConnectionStreamEvent);
  rpc StreamAction(ActionStreamRequest) returns (stream ActionStreamEvent);

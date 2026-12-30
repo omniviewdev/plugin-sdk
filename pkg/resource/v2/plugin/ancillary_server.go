@@ -38,6 +38,7 @@ func registerAncillary(s *grpc.Server, owner *server) {
 	d.Methods = []grpc.MethodDesc{
 		{MethodName: rpcCallMethod, Handler: ancillaryCallHandler},
 		{MethodName: "CancelAction", Handler: cancelActionHandler},
+		{MethodName: "ObserveRun", Handler: observeRunHandler},
 	}
 	d.Streams = []grpc.StreamDesc{
 		{StreamName: "WatchConnections", Handler: watchConnectionsHandler, ServerStreams: true},

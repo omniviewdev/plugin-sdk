@@ -39,6 +39,8 @@ func main() {
 		err = host(os.Args[2])
 	case "plugin":
 		err = plugin()
+	case "write":
+		err = write(os.Args[2])
 	}
 	if err != nil {
 		fmt.Println(err)
@@ -249,4 +251,35 @@ func pending(id string) types.ConnectionStatus {
 
 func (provider) GetActions(context.Context, resourcev2.AccessRoute, string) ([]action.Descriptor, error) {
 	return []action.Descriptor{{ID: "restart", Label: "Restart", Scope: action.ScopeInstance, Effect: action.EffectWrite}}, nil
+}
+
+// write makes the writes of this release on a plugin whose types have only the handlers of today, and says what became
+// of each.
+func write(address string) error {
+	conn, err := grpc.NewClient(address, grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithUnaryInterceptor(sdk.ClientPluginContextInterceptor(nil)))
+	if err != nil {
+		return err
+	}
+	c, ctx, route := resourceplugin.NewClient(conn), context.Background(), resourcev2.AccessRoute{Connection: "one"}
+	catalog, err := c.Catalog(ctx, resourcev2.CatalogRequest{Route: route})
+	if err != nil {
+		return err
+	}
+	ctx = resourcev2.WithCatalogRevision(ctx, catalog.Revision)
+	for _, typ := range []string{"named", "serverNamed", "goesOn", "overwrites"} {
+		for _, verb := range []string{"create", "update", "delete"} {
+			record, err := c.Mutate(ctx, resourcev2.MutationRequest{
+				Route: route, Operation: verb, Input: resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{}},
+				Reference: resourcev2.ResourceReference{Address: resourcev2.ResourceAddress{Provider: "compat", Authority: "h", Type: typ, ID: "x"}},
+			})
+			unknown := false
+			var marked interface{ ActionOutcomeUnknown() bool }
+			if errors.As(err, &marked) {
+				unknown = marked.ActionOutcomeUnknown()
+			}
+			fmt.Printf("%s %s: record %q, error %q, unknown %v\n", typ, verb, record.Reference.Address.ID, resourcev2.ErrorCode(err), unknown)
+		}
+	}
+	return nil
 }

@@ -304,6 +304,9 @@ type ResourceType struct {
 	// format character and no space at either end. Empty says nothing: a host then words the count by its own rule. A
 	// plugin sends it only to a host that announced FeatureTypePlural.
 	Plural string `broken:"dropped" budget:"free-when-absent" json:"plural,omitempty"`
+	// Writes is what a create says before anybody presses. The SDK fills it in from the registration. A plugin sends
+	// it only to a host that announced FeatureWrites.
+	Writes []WriteDeclaration `budget:"free-when-absent" json:"writes,omitempty"`
 	// ShortNames are the names a person types for the type, such as "po" for pods: at most 8, each
 	// 1 to 16 lowercase letters or digits, none twice. A search matches them as it matches the display
 	// name. A plugin sends them only to a host that announced FeatureSearchMetadata.
