@@ -1594,8 +1594,10 @@ const file_proto_resource_v2_ancillary_proto_rawDesc = "" +
 	"\aversion\x18\x01 \x01(\rR\aversion\x12)\n" +
 	"\x10connections_json\x18\x02 \x01(\fR\x0fconnectionsJson\"2\n" +
 	"\x16ScopeValuesStreamEvent\x12\x18\n" +
-	"\aversion\x18\x01 \x01(\rR\aversion2\x82\x05\n" +
-	"\x11ResourceAncillary\x12W\n" +
+	"\aversion\x18\x01 \x01(\rR\aversion2\xe3\x05\n" +
+	"\x11ResourceAncillary\x12_\n" +
+	"\n" +
+	"ObserveRun\x12'.omniview.resource.v2.ObserveRunRequest\x1a(.omniview.resource.v2.ObserveRunResponse\x12W\n" +
 	"\x04Call\x12&.omniview.resource.v2.AncillaryRequest\x1a'.omniview.resource.v2.AncillaryResponse\x12i\n" +
 	"\x10WatchConnections\x12&.omniview.resource.v2.AncillaryRequest\x1a+.omniview.resource.v2.ConnectionStreamEvent0\x01\x12d\n" +
 	"\fStreamAction\x12).omniview.resource.v2.ActionStreamRequest\x1a'.omniview.resource.v2.ActionStreamEvent0\x01\x12p\n" +
@@ -1648,6 +1650,8 @@ var file_proto_resource_v2_ancillary_proto_goTypes = []any{
 	(*ScopeEntry)(nil),              // 28: omniview.resource.v2.ScopeEntry
 	(*TimestampValue)(nil),          // 29: omniview.resource.v2.TimestampValue
 	(*ActionInput)(nil),             // 30: omniview.resource.v2.ActionInput
+	(*ObserveRunRequest)(nil),       // 31: omniview.resource.v2.ObserveRunRequest
+	(*ObserveRunResponse)(nil),      // 32: omniview.resource.v2.ObserveRunResponse
 }
 var file_proto_resource_v2_ancillary_proto_depIdxs = []int32{
 	20, // 0: omniview.resource.v2.AncillaryRequest.route:type_name -> omniview.resource.v2.AccessRoute
@@ -1680,20 +1684,22 @@ var file_proto_resource_v2_ancillary_proto_depIdxs = []int32{
 	12, // 27: omniview.resource.v2.ResourceEvents.events:type_name -> omniview.resource.v2.ResourceEvent
 	30, // 28: omniview.resource.v2.ActionStreamRequest.action:type_name -> omniview.resource.v2.ActionInput
 	22, // 29: omniview.resource.v2.ActionStreamEvent.data:type_name -> omniview.resource.v2.Value
-	0,  // 30: omniview.resource.v2.ResourceAncillary.Call:input_type -> omniview.resource.v2.AncillaryRequest
-	0,  // 31: omniview.resource.v2.ResourceAncillary.WatchConnections:input_type -> omniview.resource.v2.AncillaryRequest
-	14, // 32: omniview.resource.v2.ResourceAncillary.StreamAction:input_type -> omniview.resource.v2.ActionStreamRequest
-	0,  // 33: omniview.resource.v2.ResourceAncillary.WatchConnectionMetadata:input_type -> omniview.resource.v2.AncillaryRequest
-	0,  // 34: omniview.resource.v2.ResourceAncillary.WatchScopeValues:input_type -> omniview.resource.v2.AncillaryRequest
-	16, // 35: omniview.resource.v2.ResourceAncillary.CancelAction:input_type -> omniview.resource.v2.CancelActionRequest
-	1,  // 36: omniview.resource.v2.ResourceAncillary.Call:output_type -> omniview.resource.v2.AncillaryResponse
-	18, // 37: omniview.resource.v2.ResourceAncillary.WatchConnections:output_type -> omniview.resource.v2.ConnectionStreamEvent
-	15, // 38: omniview.resource.v2.ResourceAncillary.StreamAction:output_type -> omniview.resource.v2.ActionStreamEvent
-	18, // 39: omniview.resource.v2.ResourceAncillary.WatchConnectionMetadata:output_type -> omniview.resource.v2.ConnectionStreamEvent
-	19, // 40: omniview.resource.v2.ResourceAncillary.WatchScopeValues:output_type -> omniview.resource.v2.ScopeValuesStreamEvent
-	17, // 41: omniview.resource.v2.ResourceAncillary.CancelAction:output_type -> omniview.resource.v2.CancelActionResponse
-	36, // [36:42] is the sub-list for method output_type
-	30, // [30:36] is the sub-list for method input_type
+	31, // 30: omniview.resource.v2.ResourceAncillary.ObserveRun:input_type -> omniview.resource.v2.ObserveRunRequest
+	0,  // 31: omniview.resource.v2.ResourceAncillary.Call:input_type -> omniview.resource.v2.AncillaryRequest
+	0,  // 32: omniview.resource.v2.ResourceAncillary.WatchConnections:input_type -> omniview.resource.v2.AncillaryRequest
+	14, // 33: omniview.resource.v2.ResourceAncillary.StreamAction:input_type -> omniview.resource.v2.ActionStreamRequest
+	0,  // 34: omniview.resource.v2.ResourceAncillary.WatchConnectionMetadata:input_type -> omniview.resource.v2.AncillaryRequest
+	0,  // 35: omniview.resource.v2.ResourceAncillary.WatchScopeValues:input_type -> omniview.resource.v2.AncillaryRequest
+	16, // 36: omniview.resource.v2.ResourceAncillary.CancelAction:input_type -> omniview.resource.v2.CancelActionRequest
+	32, // 37: omniview.resource.v2.ResourceAncillary.ObserveRun:output_type -> omniview.resource.v2.ObserveRunResponse
+	1,  // 38: omniview.resource.v2.ResourceAncillary.Call:output_type -> omniview.resource.v2.AncillaryResponse
+	18, // 39: omniview.resource.v2.ResourceAncillary.WatchConnections:output_type -> omniview.resource.v2.ConnectionStreamEvent
+	15, // 40: omniview.resource.v2.ResourceAncillary.StreamAction:output_type -> omniview.resource.v2.ActionStreamEvent
+	18, // 41: omniview.resource.v2.ResourceAncillary.WatchConnectionMetadata:output_type -> omniview.resource.v2.ConnectionStreamEvent
+	19, // 42: omniview.resource.v2.ResourceAncillary.WatchScopeValues:output_type -> omniview.resource.v2.ScopeValuesStreamEvent
+	17, // 43: omniview.resource.v2.ResourceAncillary.CancelAction:output_type -> omniview.resource.v2.CancelActionResponse
+	37, // [37:44] is the sub-list for method output_type
+	30, // [30:37] is the sub-list for method input_type
 	30, // [30:30] is the sub-list for extension type_name
 	30, // [30:30] is the sub-list for extension extendee
 	0,  // [0:30] is the sub-list for field type_name

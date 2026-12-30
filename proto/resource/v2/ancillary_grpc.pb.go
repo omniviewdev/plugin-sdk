@@ -19,6 +19,7 @@ import (
 const _ = grpc.SupportPackageIsVersion7
 
 const (
+	ResourceAncillary_ObserveRun_FullMethodName              = "/omniview.resource.v2.ResourceAncillary/ObserveRun"
 	ResourceAncillary_Call_FullMethodName                    = "/omniview.resource.v2.ResourceAncillary/Call"
 	ResourceAncillary_WatchConnections_FullMethodName        = "/omniview.resource.v2.ResourceAncillary/WatchConnections"
 	ResourceAncillary_StreamAction_FullMethodName            = "/omniview.resource.v2.ResourceAncillary/StreamAction"
@@ -31,6 +32,9 @@ const (
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 type ResourceAncillaryClient interface {
+	// ObserveRun reads how one run stands. It changes nothing and names no catalog revision. A host asks for each run by
+	// itself: a slow, a large or an unreadable one then costs only itself.
+	ObserveRun(ctx context.Context, in *ObserveRunRequest, opts ...grpc.CallOption) (*ObserveRunResponse, error)
 	Call(ctx context.Context, in *AncillaryRequest, opts ...grpc.CallOption) (*AncillaryResponse, error)
 	WatchConnections(ctx context.Context, in *AncillaryRequest, opts ...grpc.CallOption) (ResourceAncillary_WatchConnectionsClient, error)
 	StreamAction(ctx context.Context, in *ActionStreamRequest, opts ...grpc.CallOption) (ResourceAncillary_StreamActionClient, error)
@@ -45,6 +49,15 @@ type resourceAncillaryClient struct {
 
 func NewResourceAncillaryClient(cc grpc.ClientConnInterface) ResourceAncillaryClient {
 	return &resourceAncillaryClient{cc}
+}
+
+func (c *resourceAncillaryClient) ObserveRun(ctx context.Context, in *ObserveRunRequest, opts ...grpc.CallOption) (*ObserveRunResponse, error) {
+	out := new(ObserveRunResponse)
+	err := c.cc.Invoke(ctx, ResourceAncillary_ObserveRun_FullMethodName, in, out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 func (c *resourceAncillaryClient) Call(ctx context.Context, in *AncillaryRequest, opts ...grpc.CallOption) (*AncillaryResponse, error) {
@@ -197,6 +210,9 @@ func (c *resourceAncillaryClient) CancelAction(ctx context.Context, in *CancelAc
 // All implementations should embed UnimplementedResourceAncillaryServer
 // for forward compatibility
 type ResourceAncillaryServer interface {
+	// ObserveRun reads how one run stands. It changes nothing and names no catalog revision. A host asks for each run by
+	// itself: a slow, a large or an unreadable one then costs only itself.
+	ObserveRun(context.Context, *ObserveRunRequest) (*ObserveRunResponse, error)
 	Call(context.Context, *AncillaryRequest) (*AncillaryResponse, error)
 	WatchConnections(*AncillaryRequest, ResourceAncillary_WatchConnectionsServer) error
 	StreamAction(*ActionStreamRequest, ResourceAncillary_StreamActionServer) error
@@ -209,6 +225,9 @@ type ResourceAncillaryServer interface {
 type UnimplementedResourceAncillaryServer struct {
 }
 
+func (UnimplementedResourceAncillaryServer) ObserveRun(context.Context, *ObserveRunRequest) (*ObserveRunResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method ObserveRun not implemented")
+}
 func (UnimplementedResourceAncillaryServer) Call(context.Context, *AncillaryRequest) (*AncillaryResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method Call not implemented")
 }
@@ -237,6 +256,24 @@ type UnsafeResourceAncillaryServer interface {
 
 func RegisterResourceAncillaryServer(s grpc.ServiceRegistrar, srv ResourceAncillaryServer) {
 	s.RegisterService(&ResourceAncillary_ServiceDesc, srv)
+}
+
+func _ResourceAncillary_ObserveRun_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ObserveRunRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ResourceAncillaryServer).ObserveRun(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ResourceAncillary_ObserveRun_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ResourceAncillaryServer).ObserveRun(ctx, req.(*ObserveRunRequest))
+	}
+	return interceptor(ctx, in, info, handler)
 }
 
 func _ResourceAncillary_Call_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
@@ -366,6 +403,10 @@ var ResourceAncillary_ServiceDesc = grpc.ServiceDesc{
 	ServiceName: "omniview.resource.v2.ResourceAncillary",
 	HandlerType: (*ResourceAncillaryServer)(nil),
 	Methods: []grpc.MethodDesc{
+		{
+			MethodName: "ObserveRun",
+			Handler:    _ResourceAncillary_ObserveRun_Handler,
+		},
 		{
 			MethodName: "Call",
 			Handler:    _ResourceAncillary_Call_Handler,

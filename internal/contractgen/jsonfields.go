@@ -109,6 +109,23 @@ var jsonFields = []JSONField{
 		Free:  "a JSON Schema document that the plugin writes for its own query; the SDK reads it as a document",
 	},
 	{
+		Field: "omniview.resource.v2.WriteDeclaration.consent_json",
+		Roots: []reflect.Type{reflect.TypeFor[resourcev2.CreateFacts]()}, Codec: []string{codecResource},
+	},
+	{
+		Field: "omniview.resource.v2.WriteDeclaration.hints_json",
+		Free:  "what a later version says beside the consent of a verb; this one writes none, and a host ignores it",
+	},
+	{
+		Field: "omniview.resource.v2.RunReport.report_json",
+		Roots: []reflect.Type{
+			reflect.TypeFor[resourcev2.RunStatus](), reflect.TypeFor[resourcev2.RunEnd](),
+			reflect.TypeFor[resourcev2.CannotReport](),
+		},
+		Gaps:  []string{"the member says, which names the one of the three that the document is"},
+		Codec: []string{codecResource},
+	},
+	{
 		Field: "omniview.activity.v1.ReportRequest.payload",
 		Roots: []reflect.Type{
 			reflect.TypeFor[activity.BeginTaskRequest](), reflect.TypeFor[activity.Spec](),

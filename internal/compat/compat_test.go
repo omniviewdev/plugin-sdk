@@ -361,6 +361,7 @@ func (provider) Catalog(context.Context, resourcev2.CatalogRequest) (resourcev2.
 			Representations:    []resourcev2.Representation{{ID: "document", Revision: "1"}},
 			Capabilities:       []resourcev2.Capability{},
 			DeletesContents:    true,
+			Writes:             []resourcev2.WriteDeclaration{{Verb: resourcev2.VerbCreate, Consent: []byte("{}")}},
 			Plural:             "Things",
 			Presentation: &resourcev2.TypePresentation{
 				LeavingField: resourcev2.FieldPath{"metadata", "deletionTimestamp"},
@@ -386,6 +387,14 @@ func (provider) StartConnection(_ context.Context, id string) (types.ConnectionS
 	status := pending(id)
 	status.ClientID = oneClient
 	return status, nil
+}
+
+func (provider) Write(context.Context, resourcev2.WriteRequest) (resourcev2.RunAnswer, error) {
+	return resourcev2.RunAnswer{Refused: &resourcev2.Refusal{Reason: resourcev2.Reason{Code: "CONFLICT"}}}, nil
+}
+
+func (provider) ObserveRun(context.Context, resourcev2.RunRef) resourcev2.RunAnswer {
+	return resourcev2.RunAnswer{Refused: &resourcev2.Refusal{Reason: resourcev2.Reason{Code: "CONFLICT"}}}
 }
 
 func (provider) StopConnection(_ context.Context, id string) (types.Connection, error) {
@@ -530,7 +539,7 @@ type planner struct{ provider }
 
 func (p planner) Features(ctx context.Context) (resourcev2.FeatureSet, error) {
 	features, err := resourcev2.DetectFeatures(ctx, p.provider)
-	features.Traits = append(features.Traits, resourcev2.FeatureActionPlan)
+	features.Traits = append(features.Traits, resourcev2.FeatureActionPlan, resourcev2.FeatureWrites)
 	return features, err
 }
 
@@ -601,6 +610,20 @@ func readWithThisSDK(t *testing.T, address string) (map[protoreflect.FullName]bo
 	catalog, err := resources.Catalog(t.Context(), resourcev2.CatalogRequest{Route: route})
 	require.NoError(t, err)
 	require.Len(t, catalog.Types, 1)
+	if features.Has(resourcev2.FeatureWrites) {
+		head := resourcev2.WriteHead{
+			Route: route, RunID: resourcev2.NewRunID(), Verb: resourcev2.VerbCreate,
+			Target: resourcev2.TypeActionTarget{
+				Provider: "compat", Authority: "h", Type: "thing", Scope: resourcev2.QueryScope{},
+			},
+		}
+		answer, failed := resources.Write(
+			resourcev2.WithCatalogRevision(t.Context(), catalog.Revision),
+			resourcev2.WriteRequest{WriteHead: head},
+		)
+		require.NoError(t, failed)
+		require.Equal(t, "CONFLICT", answer.Refused.Code)
+	}
 	_, err = resources.GetActions(resourcev2.WithCatalogRevision(t.Context(), catalog.Revision), route, "thing")
 	require.NoError(t, err)
 	raw, err := (&networker.Plugin{}).GRPCClient(t.Context(), nil, conn)

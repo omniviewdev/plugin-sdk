@@ -140,6 +140,18 @@ type Registration[ClientT any] struct {
 	// Source supplies a snapshot and subsequent updates.
 	Source          func(context.Context, *ClientT, SourceRequest, SourceEmitter) error
 	ErrorClassifier ErrorClassifier
+	// Create makes one object. It takes the creates of the type away from Mutate. The handler can go on after the call
+	// that brought it has ended, for ten minutes. It answers Stored, Going or Finished; Refuse proves that nothing was
+	// changed; any other error says that nobody knows.
+	Create func(context.Context, *ClientT, WriteRequest) (RunReport, error)
+	// CreateFacts is what a person must know before Create. NewController refuses a Create that leaves one unsaid.
+	CreateFacts CreateFacts
+	withheld    bool // Its Create breaks the rules, so the type has no create at all.
+	// ObserveRun reads how a run stands. It changes nothing, whatever it is given, and is called again and again. An
+	// empty Handle says that no answer came: look for RunMark, and answer CannotTell where nothing proves it. An error
+	// pauses the watch by its class and says nothing of the run. Without it, a create whose answer is lost ends as not
+	// known. It needs Lifecycle.Reached: the same handle can name the work of another account.
+	ObserveRun func(context.Context, *ClientT, RunRef) (RunReport, error)
 }
 
 // ConnectionActionRegistration binds connection-scoped actions, whose requests
@@ -254,6 +266,13 @@ type Lifecycle[ClientT any] struct {
 	CheckConnection func(context.Context, types.Connection, *ClientT) (types.ConnectionStatus, error)
 	OnStart         func(context.Context, types.Connection, *ClientT) error
 	OnStop          func(context.Context, types.Connection, *ClientT) error
+	// Reached says which account or cluster the client really reaches, with the credentials that the next request will
+	// use: 1 to 128 visible ASCII characters, the same for the same account and different for another, without a
+	// secret. It asks the target, for 5 seconds at most. A backend without
+	// accounts answers an ID that the server gives of itself; if it has none, host and port. Never a URL. The SDK
+	// compares it before each create and each look. Nil says that the plugin cannot tell, and the question then says
+	// that the account is not checked.
+	Reached func(context.Context, *ClientT) (string, error)
 }
 
 // ConnectionContextProvider binds utility work to the sole started native-client

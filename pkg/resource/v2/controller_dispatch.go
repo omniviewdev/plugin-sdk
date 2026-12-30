@@ -217,6 +217,8 @@ func (c *Controller[T]) mutate(ctx context.Context, request MutationRequest) (re
 		record, err = r.MutateDryRun(ctx, client, request)
 	case len(request.Patch) != 0:
 		record, err = r.MutatePatch(ctx, client, request)
+	case r.Create != nil && request.Operation == VerbCreate:
+		record, err = c.createByMutate(ctx, r, client, descriptor, request)
 	default:
 		record, err = r.Mutate(ctx, client, request)
 	}

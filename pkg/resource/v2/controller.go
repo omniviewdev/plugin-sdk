@@ -66,6 +66,7 @@ type Controller[ClientT any] struct {
 	// failedStarts retains only safe lifecycle outcome, never clients or errors.
 	// Entries are bounded by configured IDs and survive failed-client cleanup.
 	failedStarts map[string]bool
+	runs         runMemory
 	closeOnce    sync.Once
 	closeErr     error
 	catalogNonce [32]byte
@@ -185,6 +186,14 @@ func NewController[T any](cfg Config[T]) (*Controller[T], error) {
 		}
 		if r.Scope != nil {
 			if err := ValidateScope(r.Scope); err != nil {
+				return nil, err
+			}
+		}
+		if err := validateWrites(r, cfg.reaches()); err != nil {
+			return nil, err
+		}
+		for _, other := range cfg.Registrations {
+			if err := effectsMeet(r, other); err != nil {
 				return nil, err
 			}
 		}
@@ -328,6 +337,9 @@ func (c *Controller[T]) Features(ctx context.Context) (FeatureSet, error) {
 		return FeatureSet{}, NewError("CANCELLED", "Provider is closed.")
 	}
 	features := FeatureSet{Traits: []Feature{}}
+	if c.cfg.ResolveRegistration != nil { // It may install a Create. The catalog says for which types.
+		features.Traits = append(features.Traits, FeatureWrites)
+	}
 	if c.cfg.Lifecycle != nil {
 		features.Traits = append(
 			features.Traits,
@@ -352,6 +364,9 @@ func (c *Controller[T]) Features(ctx context.Context) (FeatureSet, error) {
 	patches := mutates
 	pins := c.cfg.DynamicActionRevision
 	for _, registration := range c.cfg.Registrations {
+		if registration.Create != nil && !features.Has(FeatureWrites) {
+			features.Traits = append(features.Traits, FeatureWrites)
+		}
 		actionCatalog = actionCatalog || len(registration.Actions) != 0
 		streamingActions = streamingActions || registration.StreamAction != nil
 		actionAccess = actionAccess || registration.ActionAccess != nil

@@ -48,6 +48,8 @@ func finiteRoute(r *resourcepb.Request) *resourcepb.AccessRoute {
 		return op.Enumerate.GetTarget().GetRoute()
 	case *resourcepb.Request_NativeQuery:
 		return op.NativeQuery.GetTarget().GetRoute()
+	case *resourcepb.Request_Write:
+		return op.Write.GetHead().GetRoute()
 	case *resourcepb.Request_Mutate:
 		return op.Mutate.GetRoute()
 	}

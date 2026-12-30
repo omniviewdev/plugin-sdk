@@ -27,6 +27,12 @@ func (c *Controller[T]) registrations(ctx context.Context, route AccessRoute, ty
 		if err = validateActionPreviews(r.Actions, r.PreviewAction != nil); err != nil {
 			return nil, err
 		}
+		broken := validateWrites(r, c.cfg.reaches())
+		for _, other := range result {
+			if broken == nil {
+				broken = effectsMeet(r, other)
+			}
+		}
 		if !c.cfg.DynamicActionAccess && (r.ActionAccess != nil || declaresProviderAccess(r.Actions)) {
 			return nil, NewError("INVALID_REQUEST", "Dynamic provider access requires Config.DynamicActionAccess.")
 		}
@@ -37,6 +43,9 @@ func (c *Controller[T]) registrations(ctx context.Context, route AccessRoute, ty
 			return nil, NewError("INVALID_REQUEST", "Dynamic action revisions require Config.DynamicActionRevision.")
 		}
 		result = append(result, r)
+		if broken != nil {
+			withhold(ctx, result, c.cfg.reaches(), broken)
+		}
 	}
 	return result, nil
 }
@@ -49,7 +58,11 @@ func handles[T any](r Registration[T], op Operation) bool {
 		return r.Enumerate != nil
 	case OperationNativeQuery:
 		return r.NativeQuery != nil
-	case OperationCreate, OperationMutationUpdate, OperationDelete:
+	case OperationCreate:
+		return !r.withheld && (r.Mutate != nil || r.Create != nil)
+	case OperationMutationUpdate:
+		return r.Mutate != nil
+	case OperationDelete:
 		return r.Mutate != nil
 	case OperationAction:
 		return r.Action != nil || r.StreamAction != nil
@@ -199,7 +212,13 @@ func (c *Controller[T]) Catalog(ctx context.Context, request CatalogRequest) (ca
 		return Catalog{}, NewError("RESET_REQUIRED", "Catalog client generation retired.")
 	}
 	catalog.Unread = repairUnread(catalog.Unread)
-	catalog.Revision = boundCatalogRevision(nonce, catalog.Revision, catalog.Unread...)
+	bound := slices.Clone(catalog.Unread)
+	for _, typ := range catalog.Types { // What a person was told of a write is part of what the host accepted.
+		for _, w := range typ.Writes {
+			bound = append(bound, typ.Type, w.Verb, string(w.Consent))
+		}
+	}
+	catalog.Revision = boundCatalogRevision(nonce, catalog.Revision, bound...)
 	return catalog, nil
 }
 
@@ -238,7 +257,7 @@ func (c *Controller[T]) catalogCapabilities(ctx context.Context, route AccessRou
 		}
 	}
 	typ.Capabilities = caps
-	return nil
+	return declareWrites(typ, registrations)
 }
 
 func registeredCapability[T any](
@@ -491,6 +510,11 @@ func describeOperation(request any) (operationTarget, error) {
 			dryRun:    request.DryRun,
 			patch:     len(request.Patch) != 0,
 		}, validationErr
+	case WriteRequest: // A create can have no name, so it is admitted by its type and scope.
+		t := request.Target
+		return operationTarget{
+			route: request.Route, provider: t.Provider, typ: t.Type, scope: t.Scope, operation: mutationOperation(request.Verb),
+		}, ValidateScope(t.Scope)
 	case ActionRequest:
 		target := actionOperationTarget(request)
 		return target, ValidateActionRequest(request)
