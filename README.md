@@ -714,3 +714,17 @@ regenerate them with `make proto` only when changing those schemas. The module's
 release tag is independent of `sdk.CurrentProtocolVersion`, which remains `1`;
 these additive fields and the host-owned isolation metadata do not require a
 handshake/lifecycle protocol bump.
+
+## License
+
+The plugin SDK is licensed under the Apache License, Version 2.0. See [LICENSE](LICENSE).
+
+This applies from the first version tagged with this license. Versions released before it, `v0.86.1` and earlier,
+remain under the GNU Affero General Public License, version 3 (AGPL-3.0); the `LICENSE` file in each of those tags
+applies to it.
+
+Third-party material in this repository keeps its own license: see the
+[notices of the theme preview gallery](pkg/theme/cli/internal/preview/assets/gallery-licenses.txt), which
+`ov theme preview --licenses` also prints, and the
+[license of the VS Code theme fixtures](pkg/theme/cli/testdata/vscode/LICENSE.vscode). Go module dependencies are
+licensed by their own authors.
