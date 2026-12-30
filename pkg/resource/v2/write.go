@@ -633,9 +633,9 @@ func (r RunReport) bounded() RunReport {
 		}
 		r.End, facts = &e, &e.RunFacts
 	default:
-		if r.Cannot != nil && len(r.Cannot.Seen) > maxObjects {
+		if r.Cannot != nil { // The handler can keep what it gave.
 			r.Cannot = new(*r.Cannot)
-			r.Cannot.Seen = slices.Clone(r.Cannot.Seen[:maxObjects])
+			r.Cannot.Seen = slices.Clone(r.Cannot.Seen[:min(len(r.Cannot.Seen), maxObjects)])
 		}
 		if len(r.Handle.Data) > MaxHandleBytes {
 			r.Handle = Handle{}
