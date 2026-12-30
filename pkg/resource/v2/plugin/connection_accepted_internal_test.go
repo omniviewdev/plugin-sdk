@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
 
@@ -143,4 +144,57 @@ func TestAHostThatAnnouncesEverythingIsRead(t *testing.T) {
 		names = append(names, string(trait))
 	}
 	require.LessOrEqual(t, len(strings.Join(names, ",")), maxFeatureExtensionsBytes)
+}
+
+// The account that a status names (Lifecycle.Reached) is that of the client that the start after the answer made, and a
+// start that still asks names none.
+func TestTheStartAfterTheAnswerSaysTheAccountOfItsClient(t *testing.T) {
+	was, at := "one", "one"
+	controller, err := resourcev2.NewController(resourcev2.Config[string]{
+		Catalog: func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+			return resourcev2.Catalog{}, nil
+		},
+		Lifecycle: &resourcev2.Lifecycle[string]{
+			LoadConnections: func(context.Context) ([]types.Connection, error) {
+				return []types.Connection{{ID: "a"}}, nil
+			},
+			CreateClient: func(ctx context.Context, _ types.Connection) (*string, error) {
+				account := at
+				if accepted, _ := resourcev2.AcceptedTarget(ctx); account != was && accepted != "sha256:"+account {
+					return nil, resourcev2.NewReplaced("sha256:" + account)
+				}
+				was = account
+				return &account, nil
+			},
+			DestroyClient: func(context.Context, *string) error { return nil },
+			Reached:       func(_ context.Context, account *string) (string, error) { return *account, nil },
+		},
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, controller.Close()) })
+	_, err = controller.LoadConnections(t.Context())
+	require.NoError(t, err)
+	s := grpc.NewServer()
+	RegisterServer(s, controller)
+	client := NewClient(pipe(t, s))
+	client.Announce(resourcev2.FeatureConnectionAccepted)
+
+	status, err := client.StartConnection(t.Context(), "a")
+	require.NoError(t, err)
+	require.Equal(t, "one", status.Place)
+	_, err = client.StopConnection(t.Context(), "a")
+	require.NoError(t, err)
+
+	at = "two"
+	status, err = client.StartConnection(t.Context(), "a")
+	require.Equal(t, "sha256:two", resourcev2.FoundTarget(err))
+	require.Empty(t, status)
+
+	status, err = client.StartConnection(resourcev2.WithAcceptedTarget(t.Context(), "sha256:two"), "a")
+	require.NoError(t, err)
+	require.Equal(t, "two", status.Place)
+	require.Equal(t, types.PlaceReached, status.PlaceState)
+	status, err = client.CheckConnection(t.Context(), "a")
+	require.NoError(t, err)
+	require.Equal(t, "two", status.Place)
 }
