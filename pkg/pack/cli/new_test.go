@@ -1,6 +1,7 @@
 package cli_test
 
 import (
+	"encoding/json"
 	"fmt"
 	"io/fs"
 	"os"
@@ -16,7 +17,20 @@ import (
 	"golang.org/x/mod/semver"
 
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
+	"github.com/omniviewdev/plugin-sdk/templates"
 )
+
+// templateRuntime is the version of @omniviewdev/runtime that the template of a plugin's UI names.
+func templateRuntime(t *testing.T) string {
+	t.Helper()
+	data, err := templates.UI.ReadFile("ui/ui/package.json")
+	require.NoError(t, err)
+	var manifest struct {
+		Dependencies map[string]string `json:"dependencies"`
+	}
+	require.NoError(t, json.Unmarshal(data, &manifest))
+	return manifest.Dependencies["@omniviewdev/runtime"]
+}
 
 // tree is what dir holds: each path with its content, a folder as "/", a link with its target.
 func tree(t *testing.T, dir string) map[string]string {
@@ -74,8 +88,8 @@ func TestNewLeavesNoStringOfTheTemplate(t *testing.T) {
 			// Never the bare id, which for react or react-dom is a package that the app shares.
 			require.Contains(t, files["ui/package.json"], `"name": "omniview-plugin-`+id+`"`)
 			require.Contains(t, files["ui/src/extension.ts"], "definePlugin({ id: '"+id+"'")
-			// A nightly build of Omniview calls itself an earlier release, so no release is asked for.
-			require.NotContains(t, files["plugin.yaml"], "\nmin_ide_version")
+			// The template's packages are of a stable release, so the plugin asks for the Omniview of that version.
+			require.Equal(t, templateRuntime(t), manifestOf(t, id).MinIDEVersion)
 			require.Contains(t, files, "ui/.gitignore")
 		})
 	}
@@ -341,6 +355,9 @@ func TestNewResourceHoldsNoStringOfTheTemplate(t *testing.T) {
 			meta := manifestOf(t, id)
 			require.Equal(t, id, meta.ID)
 			require.Equal(t, []string{"resource", "ui"}, meta.Capabilities)
+			require.Equal(t, templateRuntime(t), meta.MinIDEVersion)
+			// The commented example of what a plugin may add stays for its author.
+			require.Contains(t, files["plugin.yaml"], "\n# exports:\n#   connections:\n")
 			require.Contains(t, files["go.mod"], "module "+module+"\n")
 			require.Contains(t, files["pkg/provider.go"], `pluginID = "`+id+`"`)
 			require.Contains(t, files["ui/package.json"], `"name": "omniview-plugin-`+id+`"`)

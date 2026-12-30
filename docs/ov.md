@@ -33,7 +33,7 @@ The id is the one argument: two to 63 lower-case letters, digits and hyphens. It
 
 A folder that exists is refused. With `--dir` it may exist when it holds nothing but `.git`, `README.md`, `LICENSE` and `.gitignore`, such as a fresh repository; those are kept. `.DS_Store`, `Thumbs.db` and `desktop.ini` do not count. A run that cannot write the plugin takes back what it made. If the install fails the files stay, the status is 5 and the message names the command to run; `--no-install` leaves it out.
 
-No `LICENSE`, repository or website is written: they are yours to choose before you publish. No `min_ide_version` is written while the template's packages are a nightly; see [below](#say-which-omniview-the-plugin-needs).
+No `LICENSE`, repository or website is written: they are yours to choose before you publish. `min_ide_version` is the version of the template's `@omniviewdev/runtime`; see [below](#say-which-omniview-the-plugin-needs).
 
 ## Check a plugin
 
@@ -180,7 +180,7 @@ An archive may be 1 GiB, compressed and not, and hold 16,384 entries of regular 
 
 ## Check a view
 
-A view file is the Overview of one type of object, written as data in YAML: no code, no Node, no backend. `ov view check` says whether a file holds to the format, and what a sample object has at each of its paths. A plugin [names its view files in `plugin.yaml`](capabilities.md#the-views-capability). Omniview 0.37 will be the first release that reads view files, and it is not out yet: write `min_ide_version: 0.37.0`.
+A view file is the Overview of one type of object, written as data in YAML: no code, no Node, no backend. `ov view check` says whether a file holds to the format, and what a sample object has at each of its paths. A plugin [names its view files in `plugin.yaml`](capabilities.md#the-views-capability). Omniview 0.37 is the first release that reads view files: write `min_ide_version: 0.37.0`.
 
 **In TypeScript.** A plugin with a `ui/` may write a view as `ui/src/views/<name>.view.ts`, whose default export is `defineView({type, sections})` from `@omniviewdev/runtime/ui/extensions/v2`, with the members of the YAML by the same names. The build (`omniviewBundleV1()`) writes `views/<name>.yaml` from it: that file is what `ov` and Omniview read, so commit it, and name it under `views.files` as any view. The module is read as data and none of it runs. With `CI` or `OMNIVIEW_VIEWS=check` set, as under `ov plugin check`, the build writes no view file and fails where one is behind its source.
 

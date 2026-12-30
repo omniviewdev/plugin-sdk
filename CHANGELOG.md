@@ -16,9 +16,11 @@ The SDK is licensed under Apache-2.0 from this version on. No contract changes. 
 - **License.** v0.87.0 is the first version under the Apache License, Version 2.0. v0.86.1 and earlier stay under the
   AGPL-3.0: the `LICENSE` file of each tag applies to it. A `NOTICE` that lists the SDK with its license needs the new
   one. (#382)
-- **UI template.** `ov plugin new` writes a tab with `defineOffer` in place of `defineViewOffer`, and pins
-  `@omniviewdev/kit`, `@omniviewdev/runtime` and `@omniviewdev/vite-plugin` at 0.38.0. A plugin that exists already is
-  not changed by it. (#375)
+- **`ov plugin new`.** Both kinds of new plugin pin `@omniviewdev/kit`, `@omniviewdev/runtime` and
+  `@omniviewdev/vite-plugin` at 0.38.0 and name `min_ide_version: 0.38.0`, so Omniview 0.37 refuses them. The UI
+  template writes its tab with `defineOffer` in place of `defineViewOffer`. A plugin that exists already is not changed,
+  but runtime 0.37.0 and later have no `defineViewOffer`: when you raise the runtime, write `defineOffer(point, { … })`,
+  with `when` as in the template. (#375)
 - **Views in TypeScript.** `docs/ov.md` says how a plugin with a `ui/` writes a view as `<name>.view.ts`, from which the
   build writes the YAML. (#377)
 - **`NativeAuthorityHint`.** The docs say now what a host relies on: the `ID` is the same in the next process of the

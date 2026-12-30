@@ -17,9 +17,9 @@ Your plugin gets these files under your id and name, and a short README of its o
 - **Node** 22.12 or newer (`^22.12.0 || ^24.0.0 || >=26.0.0`). `pnpm install` stops on an older one and says so.
 - **pnpm** (`npm install -g pnpm`). It takes the version that `ui/package.json` names.
 - **`ov`**, the author tool: [Get `ov`](#get-ov).
-- **Omniview with the new interface.** Today that is a build of the `feature-ui-next` channel. A stable release up to 0.36 does not draw these pages.
+- **Omniview 0.38.0 or newer.** A new plugin names it as its `min_ide_version`.
 
-The three `@omniviewdev/*` packages are pinned to a **nightly** version, because no stable release of them holds what this template uses. They are released together: move all three to one version.
+The three `@omniviewdev/*` packages are pinned to one stable version. They are released together: move all three to one version.
 
 ## What is where
 
