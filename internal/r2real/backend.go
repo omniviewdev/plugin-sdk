@@ -37,6 +37,7 @@ type backend struct {
 	mu       sync.Mutex
 	dir      string
 	Items    []item         `json:"Items"`
+	Made     int            `json:"Made"` // Items ever made, so that no ID comes again.
 	Arrivals []arrival      `json:"Arrivals"`
 	Keys     map[string]int `json:"Keys"`
 	Account  string         `json:"Account"`
@@ -107,7 +108,7 @@ func (b *backend) create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	b.mu.Lock()
-	it := item{ID: fmt.Sprintf("item-%d", len(b.Items)+1), Text: in.Text, Mark: r.Header.Get("X-Mark")}
+	it := item{ID: fmt.Sprintf("item-%d", b.Made+1), Text: in.Text, Mark: r.Header.Get("X-Mark")}
 	if in.DurMS > 0 {
 		it.Job, it.ReadyAt = "job-"+it.ID, time.Now().UnixMilli()+in.DurMS
 	}
@@ -128,6 +129,7 @@ func (b *backend) keep(it item, r *http.Request) item {
 		}
 		b.Keys[key] = len(b.Items)
 	}
+	b.Made++
 	b.Items = append(b.Items, it)
 	return it
 }
@@ -169,6 +171,16 @@ func serveBackend(dir string) error {
 		b.Account = r.URL.Query().Get("is")
 	})
 	mux.HandleFunc("DELETE /items/{id}", b.remove)
+	mux.HandleFunc("GET /items/{id}", func(w http.ResponseWriter, r *http.Request) {
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		n := slices.IndexFunc(b.Items, func(i item) bool { return i.ID == r.PathValue("id") })
+		if n < 0 {
+			http.Error(w, "gone", http.StatusNotFound)
+			return
+		}
+		reply(w, http.StatusOK, b.Items[n])
+	})
 	mux.HandleFunc("GET /items", func(w http.ResponseWriter, _ *http.Request) {
 		if b.at("read", w) {
 			return

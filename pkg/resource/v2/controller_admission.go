@@ -355,6 +355,8 @@ type operationTarget struct {
 	// patch is set for a mutation that carries a field patch: admission then needs a capability
 	// that declares Capability.Patch, and with dryRun one capability that declares both.
 	patch bool
+	// write is set for a WriteRequest: it needs a provider with Write and not with Mutate.
+	write bool
 	// actionScope is set for an action only. A connection action names a route and
 	// no type, and a plugin action neither: no catalog capability admits them.
 	actionScope sdkaction.Scope
@@ -513,7 +515,8 @@ func describeOperation(request any) (operationTarget, error) {
 	case WriteRequest: // A create can have no name, so it is admitted by its type and scope.
 		t := request.Target
 		return operationTarget{
-			route: request.Route, provider: t.Provider, typ: t.Type, scope: t.Scope, operation: mutationOperation(request.Verb),
+			route: request.Route, provider: t.Provider, typ: t.Type, scope: t.Scope,
+			operation: mutationOperation(request.Verb), write: true,
 		}, ValidateScope(t.Scope)
 	case ActionRequest:
 		target := actionOperationTarget(request)
@@ -567,6 +570,10 @@ func AdmitOperation(ctx context.Context, provider Provider, request any) (descri
 		_, supported = provider.(NativeQuerier)
 	case OperationCreate, OperationMutationUpdate, OperationDelete:
 		switch {
+		case target.write:
+			_, supported = provider.(interface {
+				Write(context.Context, WriteRequest) (RunAnswer, error)
+			})
 		case target.dryRun:
 			_, supported = provider.(DryRunMutator)
 		case target.patch:

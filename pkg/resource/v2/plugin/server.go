@@ -160,7 +160,8 @@ func (s *server) Call(ctx context.Context, r *resourcepb.Request) (*resourcepb.R
 		if s.began(r) { // Its first answer comes back. A refusal would be read as proof that nothing was written.
 			break
 		}
-		if routeErr := s.checkCatalogRoute(ctx, finiteRoute(r)); routeErr != nil {
+		// Asked again after the check: the same run can have begun by another call meanwhile.
+		if routeErr := s.checkCatalogRoute(ctx, finiteRoute(r)); routeErr != nil && !s.began(r) {
 			return nil, rpcErrorContext(ctx, "call", refused(s.classify(routeErr)))
 		}
 	}

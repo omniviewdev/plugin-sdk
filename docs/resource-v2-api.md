@@ -617,7 +617,7 @@ resourcev2.Registration[client]{
 
 **The same run ID twice** gets the first answer. The SDK keeps it for at least an hour, and the records in it up to 64 MiB in all. A report has at most 1,000 objects; the rest is counted in `More`.
 
-**Old and new.** `writes` is sent only to a host that announced it. An older host reaches `Create` through its `mutate` call, unless the create costs, changes, keeps or removes something beside its object, which that host could not tell a person: then the type offers it no create. A catalog for a borrowed connection never carries `writes`. `contract.ResourceWire` is unchanged.
+**Old and new.** `writes` is sent only to a host that announced it. An older host reaches `Create` through its `mutate` call, but not where it could not tell a person what happens. It is refused, with proof, where the backend names the object (`NamedByBackend`), where a value is shown once (`AnswersOnce`), where an object can be replaced (`Overwrites`), and where a side effect costs, changes or removes something. A catalog for a borrowed connection never carries `writes`. `contract.ResourceWire` is unchanged.
 
 ## Request and result lookup
 

@@ -115,7 +115,10 @@ func serveHost(state, bin, backend string) error {
 	mux.HandleFunc("POST /press", func(w http.ResponseWriter, r *http.Request) {
 		var in json.RawMessage
 		_ = json.NewDecoder(r.Body).Decode(&in)
-		_ = json.NewEncoder(w).Encode(h.press(r.URL.Query().Get("id"), in, r.URL.Query().Get("place")))
+		pressed := h.press(r.URL.Query().Get("id"), in, r.URL.Query().Get("place"))
+		h.mu.Lock() // The observer writes to the run.
+		defer h.mu.Unlock()
+		_ = json.NewEncoder(w).Encode(pressed)
 	})
 	mux.HandleFunc("POST /delete", func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(h.delete(r.URL.Query().Get("item")))
@@ -262,6 +265,10 @@ func (h *host) press(token string, in json.RawMessage, shown string) *run {
 		shown = status.Place
 	}
 	h.mu.Lock()
+	if known = h.runs[token]; known != nil { // Another call with this press was quicker.
+		h.mu.Unlock()
+		return known
+	}
 	r := &run{
 		Press:  token,
 		Open:   true,

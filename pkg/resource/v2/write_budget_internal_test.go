@@ -52,18 +52,17 @@ func TestTheBudgetCountsTheRecordThatIsKept(t *testing.T) {
 	require.Empty(t, m.records)
 }
 
-// Creates that end at the same time, each with a record of half the budget.
+// Creates that end at the same time, each with a record of a sixteenth of the budget: most records are let go before
+// their caller comes to read. The text of all records is one.
 func TestAWaitingCallerGetsItsRecord(t *testing.T) {
-	const callers = 6
+	const callers = 1000
+	end := recordEnd(Succeeded, EffectAll, "a", memoryRecords/16)
 	in, out := make(chan struct{}, callers), make(chan struct{})
 	c, ctx := testController(t, func(context.Context, *testClient, WriteRequest) (RunReport, error) {
 		in <- struct{}{}
 		<-out
-		end := recordEnd(Succeeded, EffectAll, "a", 4<<20)
 		return Finished(end), nil
 	})
-	c.runs.held = memoryRecords // Another record holds it all: each one that comes pushes out the one before it.
-	c.runs.records = []*begunRun{{size: memoryRecords, answer: RunAnswer{Report: &RunReport{End: &RunEnd{}}}}}
 	got := make(chan RunAnswer, callers)
 	for range callers {
 		go func() {

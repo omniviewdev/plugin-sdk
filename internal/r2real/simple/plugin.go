@@ -56,6 +56,9 @@ func Config(store Client) sdk.Config[Client] {
 			Type: "note",
 			Get: func(ctx context.Context, c *Client, r sdk.GetRequest) (sdk.Record, error) {
 				i, err := (*c).Get(ctx, r.Reference.Address.ID)
+				if errors.Is(err, ErrNotFound) {
+					err = sdk.NewError("NOT_FOUND", err.Error())
+				}
 				return record(r.Reference, i), err
 			},
 			CreateFacts: sdk.CreateFacts{

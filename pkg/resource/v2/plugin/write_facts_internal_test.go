@@ -2,6 +2,7 @@ package plugin
 
 import (
 	"context"
+	"math"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -139,7 +140,7 @@ func TestFactsThatAreShownCanBeWritten(t *testing.T) {
 	require.Nil(t, a.Refused)
 }
 
-// Ten checks of a hook that never returns, and then a stop: how much is left, and is the client used after its end?
+// A stop during a hook that does not hear its context: the client is destroyed when the hook has returned.
 func TestAStopDuringASlowReached(t *testing.T) {
 	var destroyed atomic.Bool
 	used := make(chan bool, 1)
@@ -163,12 +164,81 @@ func TestAStopDuringASlowReached(t *testing.T) {
 	c := serveNotes(t, cfg)
 	_, err := c.StartConnection(t.Context(), "one")
 	require.NoError(t, err)
-	go func() { _, _ = c.CheckConnection(t.Context(), "one") }()
+	ctx, giveUp := context.WithCancel(t.Context())
+	checked, stopped := make(chan struct{}), make(chan error, 1)
+	go func() { _, _ = c.CheckConnection(ctx, "one"); close(checked) }()
 	<-in
-	at := time.Now()
-	_, err = c.StopConnection(t.Context(), "one")
-	require.NoError(t, err)
-	require.Less(t, time.Since(at), 2*time.Second)
+	giveUp()
+	<-checked // The caller is gone, and the hook still works.
+	go func() { _, stopErr := c.StopConnection(t.Context(), "one"); stopped <- stopErr }()
+	require.Never(t, destroyed.Load, 50*time.Millisecond, time.Millisecond)
 	close(out)
-	t.Log("the hook still held a client that was destroyed:", <-used)
+	require.False(t, <-used, "the hook held a client that was destroyed")
+	require.NoError(t, <-stopped)
+	require.True(t, destroyed.Load())
+}
+
+// moving serves a type whose registration code moves the account, once armed, at its n-th call.
+func moving(t *testing.T, at int32) (*Client, *atomic.Int32, *atomic.Int32) {
+	t.Helper()
+	var place atomic.Pointer[string]
+	place.Store(new("A"))
+	var calls, handled atomic.Int32
+	calls.Store(math.MaxInt16)
+	stored := func() (resourcev2.RunReport, error) {
+		handled.Add(1)
+		return resourcev2.Stored(resourcev2.Record{}), nil
+	}
+	cfg := noteConfig(&noteClient{}, true)
+	cfg.Lifecycle.Reached = func(context.Context, *noteClient) (string, error) { return *place.Load(), nil }
+	cfg.ResolveRegistration = func(
+		context.Context, resourcev2.AccessRoute, string,
+	) (resourcev2.Registration[noteClient], error) {
+		if calls.Add(1) == at {
+			place.Store(new("B"))
+		}
+		return resourcev2.Registration[noteClient]{
+			Type: "note", CreateFacts: harmless,
+			Create: func(context.Context, *noteClient, resourcev2.WriteRequest) (resourcev2.RunReport, error) {
+				return stored()
+			},
+			ObserveRun: func(context.Context, *noteClient, resourcev2.RunRef) (resourcev2.RunReport, error) {
+				return stored()
+			},
+		}, nil
+	}
+	return serveNotes(t, cfg), &calls, &handled
+}
+
+// Job 42 of another account must not be told as this one: the look compares the account after the registration code.
+func TestALookComparesTheAccountLast(t *testing.T) {
+	c, calls, handled := moving(t, 1)
+	_, err := catalogOf(t, c, "one")
+	require.NoError(t, err)
+	calls.Store(0)
+	a, err := c.ObserveRun(t.Context(), resourcev2.RunRef{
+		WriteHead: noteHead("A"), Handle: resourcev2.Handle{Format: 1, Data: []byte("42")},
+	})
+	require.NoError(t, err)
+	require.Equal(t, resourcev2.PausedAnotherPlace, a.Paused, "it said %v", a.Report)
+	require.Zero(t, handled.Load())
+}
+
+// The same for a create. The first call is the fence of the server, so only the later ones test the order in create.
+func TestACreateComparesTheAccountLast(t *testing.T) {
+	for at := int32(1); at <= 3; at++ {
+		c, calls, handled := moving(t, at)
+		catalog, err := catalogOf(t, c, "one")
+		require.NoError(t, err)
+		calls.Store(0)
+		head := noteHead("A")
+		head.Name = "x"
+		_, err = c.Write(
+			resourcev2.WithCatalogRevision(t.Context(), catalog.Revision),
+			resourcev2.WriteRequest{WriteHead: head},
+		)
+		require.NoError(t, err)
+		require.GreaterOrEqual(t, calls.Load(), at)
+		require.Zero(t, handled.Load(), "moved at call %d: it wrote to B", at)
+	}
 }

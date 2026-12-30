@@ -362,6 +362,15 @@ const (
 	PausedNoContact    = "noContact"    // Any other error.
 )
 
+// knownPause reads the word of a pause, also of a later version.
+func knownPause(word string) string {
+	switch word {
+	case PausedSignIn, PausedNotAllowed, PausedAnotherPlace, PausedNotConnected, PausedUnreadable:
+		return word
+	}
+	return PausedNoContact
+}
+
 // RunAnswer has exactly one of the three.
 type RunAnswer struct {
 	Report  *RunReport
@@ -640,7 +649,8 @@ func (r RunReport) bounded() RunReport {
 	facts.Warnings = cutAll(facts.Warnings)
 	if len(r.Handle.Data) > MaxHandleBytes {
 		r.Handle = Handle{}
-		facts.Warnings = append(facts.Warnings, "The plugin gave a handle that is too long. It was left out.")
+		said := []string{"The plugin gave a handle that is too long. It was left out."} // First, so that no cut takes it.
+		facts.Warnings = append(said, facts.Warnings[:min(len(facts.Warnings), maxTexts-1)]...)
 	}
 	return r
 }
@@ -765,7 +775,7 @@ func (k *RunObject) take(o RunObject) {
 	if o.Reference != nil {
 		k.Reference, k.Label = o.Reference, o.Label
 	}
-	if o.Change != "" {
+	if o.Change != "" && (o.Change != "kept" || k.Change == "") { // "Kept" takes no change back that was seen.
 		k.Change = o.Change
 	}
 	if k.Effect == "" {

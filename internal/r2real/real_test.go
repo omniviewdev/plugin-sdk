@@ -64,15 +64,15 @@ func newWorld(t *testing.T, env ...string) *world {
 	require.NoError(t, os.MkdirAll(filepath.Join(dir, "app/plugins", pluginID), 0o700))
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "app/plugins", pluginID, "plugin.yaml"),
 		[]byte("id: r2real\nname: R2\nversion: 0.1.0\ndescription: x\ncapabilities: [resource]\n"), 0o600))
+	t.Cleanup(w.end)
 	w.startBackend()
 	w.startHost()
-	t.Cleanup(w.end)
 	return w
 }
 
 func (w *world) end() {
 	for _, c := range []*exec.Cmd{w.host, w.backend} {
-		if c != nil && c.ProcessState == nil {
+		if c != nil && c.Process != nil && c.ProcessState == nil {
 			_ = c.Process.Signal(syscall.SIGCONT)
 			_ = c.Process.Kill()
 			_, _ = c.Process.Wait()
@@ -323,16 +323,17 @@ func TestAnotherVersionTakesOver(t *testing.T) {
 		require.NoError(t, syscall.Kill(old, syscall.SIGKILL))
 		require.Eventually(t, func() bool { return w.pluginPID() != old }, 10*time.Second, 10*time.Millisecond)
 	}
-	w.press("r1", map[string]any{"text": "a", "durMs": 6000})
+	later := built(t, "2") // Before the press: a slow machine builds longer than the job takes.
+	w.press("r1", map[string]any{"text": "a", "durMs": 15000})
 	require.EqualValues(t, 1, w.run("r1").Format)
-	swap(built(t, "2"))
-	require.Eventually(t, func() bool { return w.run("r1").Format == 2 }, 3*time.Second, 10*time.Millisecond)
+	swap(later)
+	require.Eventually(t, func() bool { return w.run("r1").Format == 2 }, 10*time.Second, 10*time.Millisecond)
 	swap(w.bin)
 	w.reads("r1", "This version of the plugin cannot read it")
 	time.Sleep(2 * timeToEnd)
 	require.True(t, w.run("r1").Open, "a pause was counted")
-	swap(built(t, "2"))
-	require.Equal(t, "Created", w.settles("r1", 10*time.Second).Words)
+	swap(later)
+	require.Equal(t, "Created", w.settles("r1", 30*time.Second).Words)
 	require.Len(t, w.world().Arrivals, 1)
 }
 

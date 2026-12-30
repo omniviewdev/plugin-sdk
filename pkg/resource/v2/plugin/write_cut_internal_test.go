@@ -57,6 +57,7 @@ func TestCutConnectionsNeverBeginTwice(t *testing.T) {
 	defer server.Stop()
 	outer, err := net.Listen("tcp", "127.0.0.1:0")
 	require.NoError(t, err)
+	t.Cleanup(func() { _ = outer.Close() })
 	var live atomic.Pointer[net.Conn]
 	go func() {
 		for {
@@ -131,6 +132,7 @@ func TestCutConnectionsNeverBeginTwice(t *testing.T) {
 		never,
 		lied,
 	)
+	require.NotEmpty(t, writer.calls)
 	require.Zero(t, twice)
 	require.Zero(t, lied)
 	require.NotZero(t, unknown)

@@ -180,21 +180,20 @@ func fromHandle(p *resourcepb.RunHandle) Handle {
 func ToProtoRunAnswer(a RunAnswer) (*resourcepb.RunAnswer, error) {
 	switch {
 	case a.Refused != nil:
+		said := a.Refused.bounded()
 		p := &resourcepb.RunRefusal{
-			Code:    a.Refused.Code,
-			Word:    a.Refused.Word,
-			Message: a.Refused.Message,
+			Code:    said.Code,
+			Word:    said.Word,
+			Message: said.Message,
 			Asked:   a.Refused.Asked,
 		}
-		for path, message := range a.Refused.Fields {
+		for path, message := range said.Fields {
 			p.Fields = append(p.Fields, &resourcepb.FieldProblem{Path: path, Message: message})
 		}
 		return &resourcepb.RunAnswer{Answer: &resourcepb.RunAnswer_Refused{Refused: p}}, nil
 	case a.Report != nil:
-		r := a.Report.owned() // fit cuts, and the answer is kept for other readers.
-		if len(r.Handle.Data) > MaxHandleBytes {
-			return nil, limited("The handle is too long.")
-		}
+		// fit cuts, and the answer is kept for other readers. A provider that is no Controller has bounded nothing.
+		r := a.Report.owned().bounded()
 		raw, err := r.fit()
 		if err != nil {
 			return nil, err
@@ -234,7 +233,7 @@ func FromProtoRunAnswer(p *resourcepb.RunAnswer) (RunAnswer, []byte, error) {
 		return RunAnswer{Report: &r}, v.Report.GetRecord(), err
 	case *resourcepb.RunAnswer_Paused:
 		if v.Paused != "" {
-			return RunAnswer{Paused: v.Paused}, nil, nil
+			return RunAnswer{Paused: knownPause(v.Paused)}, nil, nil
 		}
 	}
 	return RunAnswer{}, nil, invalid("an empty answer")

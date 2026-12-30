@@ -251,9 +251,6 @@ func (c *Controller[T]) create(
 		return report, false, asked, err
 	}
 	defer done()
-	if err = c.samePlace(ctx, client, in.Place); err != nil {
-		return report, false, asked, err
-	}
 	var descriptor ResourceType
 	r, descriptor, err = c.resolveTarget(ctx, operationTarget{
 		route: in.Route, provider: in.Target.Provider, typ: in.Target.Type, scope: in.Target.Scope,
@@ -273,6 +270,10 @@ func (c *Controller[T]) create(
 			"RESET_REQUIRED",
 			"What this create does has changed since it was confirmed. Nothing was sent.",
 		)
+	}
+	// The last check: the catalog and the registration are code of the plugin, and the account can move while they run.
+	if err = c.samePlace(ctx, in.Route, client, in.Place); err != nil {
+		return report, false, asked, err
 	}
 	asked = true
 	report, err = r.Create(ctx, client, in)
@@ -294,14 +295,14 @@ func told(descriptor ResourceType, facts CreateFacts) bool {
 }
 
 // samePlace refuses where the client reaches another account than the question named, or where nobody can say.
-func (c *Controller[T]) samePlace(ctx context.Context, client *T, shown string) error {
+func (c *Controller[T]) samePlace(ctx context.Context, route AccessRoute, client *T, shown string) error {
 	if c.cfg.Lifecycle == nil || c.cfg.Lifecycle.Reached == nil {
 		if shown != "" {
 			return NewError("RESET_REQUIRED", "The account cannot be checked any more. Nothing was sent.")
 		}
 		return nil
 	}
-	reached, err := c.reached(ctx, client)
+	reached, err := c.reached(ctx, route, client)
 	switch {
 	case err != nil:
 		return NewError("UNAVAILABLE", "Could not check which account this is. Nothing was sent.")
@@ -313,15 +314,22 @@ func (c *Controller[T]) samePlace(ctx context.Context, client *T, shown string) 
 	return nil
 }
 
-func (c *Controller[T]) reached(ctx context.Context, client *T) (string, error) {
+// reached asks which account the client reaches. The caller holds a lease of the route's client. A hook that does not
+// hear its context holds up no caller, but it keeps the client: that is destroyed when the hook has returned.
+func (c *Controller[T]) reached(ctx context.Context, route AccessRoute, client *T) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, placeLimit)
 	defer cancel()
+	c.mu.Lock()
+	users := &c.clients[route.Connection].users
+	users.Add(1)
+	c.mu.Unlock()
 	type answer struct {
 		place string
 		err   error
 	}
 	said := make(chan answer, 1)
-	go func() { // A hook that does not hear its context holds up nobody.
+	go func() {
+		defer users.Done()
 		a := answer{err: NewError(errorCodeInternal, "Reached panicked.")}
 		defer func() {
 			if recovered := recover(); recovered != nil {
@@ -360,7 +368,13 @@ func (c *Controller[T]) placed(ctx context.Context, status types.ConnectionStatu
 		return status
 	}
 	defer done()
-	if place, bad := c.reached(leased, client); bad == nil {
+	c.mu.Lock()
+	same := status.ClientID == "" || c.clients[status.Connection.ID].id == status.ClientID
+	c.mu.Unlock()
+	if !same { // A later client can reach another account.
+		return status
+	}
+	if place, bad := c.reached(leased, AccessRoute{Connection: status.Connection.ID}, client); bad == nil {
 		status.Place, status.PlaceState = place, types.PlaceReached
 	}
 	return status
@@ -509,16 +523,17 @@ func (c *Controller[T]) observe(ctx context.Context, ref RunRef) (answer RunAnsw
 		return RunAnswer{Paused: PausedNotConnected}
 	}
 	defer done()
-	other, err := c.elsewhere(ctx, client, ref.Place)
+	registrations, err := c.registrations(ctx, ref.Route, ref.Target.Type)
+	if err != nil {
+		return answer
+	}
+	// After the registrations, as for a create: they are code of the plugin, and the account can move while they run.
+	other, err := c.elsewhere(ctx, ref.Route, client, ref.Place)
 	if err != nil {
 		return answer
 	}
 	if other != nil {
 		return *other
-	}
-	registrations, err := c.registrations(ctx, ref.Route, ref.Target.Type)
-	if err != nil {
-		return answer
 	}
 	r, withheld := observerOf(registrations, ref.Target.Scope)
 	if r == nil {
@@ -545,14 +560,14 @@ func (c *Controller[T]) observe(ctx context.Context, ref RunRef) (answer RunAnsw
 }
 
 // elsewhere answers a look that this client cannot make, because it may not reach the account of the begin.
-func (c *Controller[T]) elsewhere(ctx context.Context, client *T, place string) (*RunAnswer, error) {
+func (c *Controller[T]) elsewhere(ctx context.Context, route AccessRoute, client *T, place string) (*RunAnswer, error) {
 	switch hook := c.cfg.reaches(); {
 	case place == "" && hook: // Nobody knew the account of the begin: what is found in this one proves nothing.
 		return &RunAnswer{Report: &RunReport{Cannot: &CannotReport{Final: true}}}, nil
 	case place != "" && !hook:
 		return &RunAnswer{Paused: PausedUnreadable}, nil
 	case hook:
-		reached, err := c.reached(ctx, client)
+		reached, err := c.reached(ctx, route, client)
 		if err != nil {
 			return nil, err
 		}

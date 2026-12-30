@@ -268,10 +268,10 @@ type Lifecycle[ClientT any] struct {
 	OnStop          func(context.Context, types.Connection, *ClientT) error
 	// Reached says which account or cluster the client really reaches, with the credentials that the next request will
 	// use: 1 to 128 visible ASCII characters, the same for the same account and different for another, without a
-	// secret. It asks the target, for 5 seconds at most. A backend without
-	// accounts answers an ID that the server gives of itself; if it has none, host and port. Never a URL. The SDK
-	// compares it before each create and each look. Nil says that the plugin cannot tell, and the question then says
-	// that the account is not checked.
+	// secret. It asks the target, and its context ends after 5 seconds. It must hear that: while it works, the
+	// connection can neither stop nor start again. A backend without accounts answers an ID that the server gives of
+	// itself; if it has none, host and port. Never a URL. The SDK compares it before each create and each look. Nil
+	// says that the plugin cannot tell, and the question then says that the account is not checked.
 	Reached func(context.Context, *ClientT) (string, error)
 }
 
