@@ -40,7 +40,8 @@ type acceptedTargetKey struct{}
 
 // WithAcceptedTarget is the context of a start that a person has answered for: accepted is the one name that the
 // question was about, whether NewReplaced gave it or the plugin listed it as a Target. The host sets it on the starts
-// after the answer until one succeeds, and on no other.
+// after the answer until one succeeds, and on no other. It need not stop the connection first: the Controller retires a
+// client that was made without this answer before it makes the new one.
 func WithAcceptedTarget(ctx context.Context, accepted string) context.Context {
 	return context.WithValue(ctx, acceptedTargetKey{}, accepted)
 }

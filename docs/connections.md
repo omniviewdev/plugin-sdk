@@ -294,6 +294,8 @@ A connection of the same id can come to reach another system than before, and so
 
 **One rule: a yes is for one name.** The name is the text that `Target` has, or would have, for that system. Whether you listed it or found it, the start after the yes carries it, and you follow the connection to that system and to no other.
 
+A host need not stop the connection before that start: the `Controller` never joins it to a client that was made without this answer, but first retires that one as a stop does, and then calls `CreateClient` with the name.
+
 **Who asks:**
 
 | What changed | Who finds it | What you do |
@@ -319,7 +321,10 @@ type followed struct{ Target, Cluster string }
 func follow(ctx context.Context, connection types.Connection, was followed, uid string) (followed, error) {
 	sum := sha256.Sum256([]byte(connection.Target + "\n" + uid))
 	now := followed{Target: connection.Target, Cluster: "sha256:" + hex.EncodeToString(sum[:])}
-	if was == (followed{}) || was.Cluster == now.Cluster {
+	accepted, _ := resourcev2.AcceptedTarget(ctx)
+	// Nothing moved, and no yes is for another system. A first use has nothing to compare with, but a yes still holds.
+	if (was == (followed{}) || was.Cluster == now.Cluster) &&
+		(accepted == "" || accepted == now.Target || accepted == now.Cluster) {
 		return now, nil // Write it to the disk before you hand out the client.
 	}
 	// The name of what was found: the new Target says it, and where that is as before, the cluster does.
@@ -327,7 +332,7 @@ func follow(ctx context.Context, connection types.Connection, was followed, uid 
 	if now.Target != "" && now.Target != was.Target {
 		name = now.Target
 	}
-	if accepted, _ := resourcev2.AcceptedTarget(ctx); accepted != name {
+	if accepted != name {
 		return was, resourcev2.NewReplaced(name)
 	}
 	return now, nil

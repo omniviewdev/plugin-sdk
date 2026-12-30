@@ -198,3 +198,41 @@ func TestTheStartAfterTheAnswerSaysTheAccountOfItsClient(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "two", status.Place)
 }
+
+// A deadline or a cancellation that is joined to what was found hides it from nobody: a host from before the name is
+// answered the RESET_REQUIRED that it knows, and one that reads it gets the name.
+func TestWhatWasFoundOutranksADeadlineThatIsJoinedToIt(t *testing.T) {
+	for _, joined := range []error{context.DeadlineExceeded, context.Canceled} {
+		controller := connectionsThatCreate(t, func(context.Context) error {
+			return errors.Join(resourcev2.NewReplaced("sha256:two"), joined)
+		})
+		s := grpc.NewServer()
+		RegisterServer(s, controller)
+		client := NewClient(pipe(t, s))
+
+		_, err := client.StartConnection(t.Context(), "a")
+		require.Equal(t, "RESET_REQUIRED", resourcev2.ErrorCode(err))
+		require.ErrorContains(t, err, "The connection reaches another system.")
+
+		client.Announce(resourcev2.FeatureConnectionAccepted)
+		_, err = client.StartConnection(t.Context(), "a")
+		require.Equal(t, "RESET_REQUIRED", resourcev2.ErrorCode(err))
+		require.Equal(t, "sha256:two", resourcev2.FoundTarget(err))
+	}
+}
+
+// Check, answer, next start: a host that does not stop the connection between them has the answer taken all the same.
+func TestAnAnswerIsTakenByAStartOverAClientThatStillRuns(t *testing.T) {
+	plugin := &followingConnections{was: "sha256:one", at: "sha256:one"}
+	client := NewClient(plugin.serve(t))
+	client.Announce(resourcev2.FeatureConnectionAccepted)
+	first := clientID(t, client.StartConnection)
+
+	plugin.at = "sha256:two"
+	_, err := client.CheckConnection(t.Context(), "a")
+	require.Equal(t, "sha256:two", resourcev2.FoundTarget(err))
+	status, err := client.StartConnection(resourcev2.WithAcceptedTarget(t.Context(), "sha256:two"), "a")
+	require.NoError(t, err)
+	require.NotEqual(t, first, status.ClientID)
+	require.Equal(t, []string{"", "sha256:two"}, plugin.asked)
+}
