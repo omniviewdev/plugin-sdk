@@ -25,11 +25,13 @@ func templateRuntime(t *testing.T) string {
 	t.Helper()
 	data, err := templates.UI.ReadFile("ui/ui/package.json")
 	require.NoError(t, err)
-	var manifest struct {
-		Dependencies map[string]string `json:"dependencies"`
-	}
+	// Read by name: a struct tag would be taken for the retired manifest key of the same name.
+	var manifest map[string]any
 	require.NoError(t, json.Unmarshal(data, &manifest))
-	return manifest.Dependencies["@omniviewdev/runtime"]
+	dependencies, _ := manifest["dependencies"].(map[string]any)
+	pin, ok := dependencies["@omniviewdev/runtime"].(string)
+	require.True(t, ok, "the template names no @omniviewdev/runtime")
+	return pin
 }
 
 // tree is what dir holds: each path with its content, a folder as "/", a link with its target.
