@@ -6,7 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -24,6 +26,7 @@ const (
 	maxGraphChips     = 4
 	maxGraphFacts     = 14
 	maxGraphTier      = 15
+	maxGraphLineTypes = 16
 	minGraphFold      = 2
 	maxGraphFold      = 50
 	maxGraphWarnings  = 32
@@ -68,6 +71,7 @@ type GraphTypeHint struct {
 	Form    string          `json:"form,omitempty"`
 	GroupBy *GraphFactHint  `json:"groupBy,omitempty"`
 	Chips   []GraphChipHint `json:"chips,omitempty"`
+	Line    *GraphLineHint  `json:"line,omitempty"`
 }
 
 // cut is how many more bytes the hint encodes to than what is held of it. A
@@ -102,6 +106,15 @@ type GraphChipHint struct {
 	Fact           string   `json:"fact"`
 	Format         string   `json:"format,omitempty"`
 	AttentionAbove *float64 `json:"attentionAbove,omitempty"`
+}
+
+// GraphLineHint colors the lines that begin at the resource and says what the
+// color means. Relations limits it to those relationship types; without it, the
+// hint is for every line that begins there.
+type GraphLineHint struct {
+	Tone      Tone     `json:"tone"`
+	Label     string   `json:"label"`
+	Relations []string `json:"relations,omitempty"`
 }
 
 // GraphHintError can be shown by plugin verification without disclosing the
@@ -256,7 +269,7 @@ func graphMember(field string) bool {
 	case "type", "role", "first", graphTarget, "provider", "field", "key", "op", "value",
 		"tier", graphFoldKey, "atLeast", "form", "fact", "format", "attentionAbove",
 		"id", "label", "keepTogether", "lanes", "direction", "dock", "stackAt",
-		"by", "dimension", "name":
+		"by", "dimension", "name", "line", "tone":
 		return true
 	}
 	return graphListLimit(field) != 0
@@ -395,8 +408,13 @@ func (t *GraphTypeHint) validate(plugin string, facts map[string]bool) error {
 	if t.GroupBy != nil && !factName(t.GroupBy.Fact) {
 		return errors.New("groupBy.fact must be a recorded fact name")
 	}
-	if t.Tier == nil && t.Fold == nil && t.Form == "" && t.GroupBy == nil && len(t.Chips) == 0 {
-		return errors.New("declare at least one of tier, fold, form, groupBy or chips")
+	if t.Tier == nil && t.Fold == nil && t.Form == "" && t.GroupBy == nil && len(t.Chips) == 0 && t.Line == nil {
+		return errors.New("declare at least one of tier, fold, form, groupBy, chips or line")
+	}
+	if t.Line != nil {
+		if err := t.Line.validate(); err != nil {
+			return fmt.Errorf("line: %w", err)
+		}
 	}
 	for i := range t.Chips {
 		if err := t.Chips[i].validate(); err != nil {
@@ -430,6 +448,31 @@ func (t *GraphTypeHint) validateWhen(plugin string) error {
 		return errors.New("a foreign target requires a when selector on a fact named <plugin>.<fact>")
 	}
 	return nil
+}
+
+func (l *GraphLineHint) validate() error {
+	if !validTone(l.Tone) {
+		return errors.New("tone must be a tone of the kit")
+	}
+	if strings.TrimSpace(l.Label) == "" || utf8.RuneCountInString(l.Label) > maxLabelRunes ||
+		strings.ContainsFunc(l.Label, invisible) {
+		return fmt.Errorf("label must have 1 to %d visible characters", maxLabelRunes)
+	}
+	if l.Relations != nil && (len(l.Relations) == 0 || len(l.Relations) > maxGraphLineTypes) {
+		return fmt.Errorf("relations must name 1 to %d relationship types", maxGraphLineTypes)
+	}
+	for i, typ := range l.Relations {
+		if !resourcev2.RelationshipType(typ).Valid() || slices.Contains(l.Relations[:i], typ) {
+			return fmt.Errorf("relations[%d] must be a distinct relationship type", i)
+		}
+	}
+	return nil
+}
+
+// invisible reports a character that is drawn as nothing or changes how its neighbors read: a control, a format
+// character (a zero width space, a change of direction), or a line or paragraph separator.
+func invisible(r rune) bool {
+	return unicode.In(r, unicode.Cc, unicode.Cf, unicode.Zl, unicode.Zp)
 }
 
 func (c *GraphChipHint) validate() error {
