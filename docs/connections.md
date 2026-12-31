@@ -294,7 +294,7 @@ A connection of the same id can come to reach another system than before, and so
 
 **One rule: a yes is for one name.** The name is the text that `Target` has, or would have, for that system. Whether you listed it or found it, the start after the yes carries it, and you follow the connection to that system and to no other.
 
-A host need not stop the connection before that start: the `Controller` never joins it to a client that was made without this answer, but first retires that one as a stop does, and then calls `CreateClient` with the name.
+A host need not stop the connection before that start: the `Controller` never joins it to a client that was made without this answer, but first retires that one as a stop does, and then calls `CreateClient` with the name. What a stop does not end stays the host's to close before the start, or it lives on at the old system: the connection's exec sessions, its port forwards that name no resource, and its log sessions ([session lifetimes](#check-accepted-session-lifetime)).
 
 **Who asks:**
 
@@ -319,23 +319,24 @@ type followed struct{ Target, Cluster string }
 
 // follow says whether the connection may go to the cluster that it leads to now. uid is that of kube-system.
 func follow(ctx context.Context, connection types.Connection, was followed, uid string) (followed, error) {
-	sum := sha256.Sum256([]byte(connection.Target + "\n" + uid))
-	now := followed{Target: connection.Target, Cluster: "sha256:" + hex.EncodeToString(sum[:])}
-	accepted, _ := resourcev2.AcceptedTarget(ctx)
-	// Nothing moved, and no yes is for another system. A first use has nothing to compare with, but a yes still holds.
-	if (was == (followed{}) || was.Cluster == now.Cluster) &&
-		(accepted == "" || accepted == now.Target || accepted == now.Cluster) {
-		return now, nil // Write it to the disk before you hand out the client.
-	}
+	sum := sha256.Sum256([]byte(uid))
+	cluster := "sha256:" + hex.EncodeToString(sum[:])
+	// A Target says something only where it is known now and was known before.
+	retargeted := connection.Target != "" && was.Target != "" && connection.Target != was.Target
+	moved := retargeted || was.Cluster != "" && was.Cluster != cluster
 	// The name of what was found: the new Target says it, and where that is as before, the cluster does.
-	name := now.Cluster
-	if now.Target != "" && now.Target != was.Target {
-		name = now.Target
+	name := cluster
+	if retargeted {
+		name = connection.Target
 	}
-	if accepted != name {
+	switch accepted, _ := resourcev2.AcceptedTarget(ctx); {
+	case accepted == name: // The yes for what is there.
+	case !moved && (accepted == "" || accepted == connection.Target): // A first use, or nothing to answer.
+	default:
 		return was, resourcev2.NewReplaced(name)
 	}
-	return now, nil
+	// Write it to the disk before you hand out the client.
+	return followed{Target: cmp.Or(connection.Target, was.Target), Cluster: cluster}, nil
 }
 ```
 

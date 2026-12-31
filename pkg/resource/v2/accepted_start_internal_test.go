@@ -154,7 +154,15 @@ func TestAStartWithAnAnswerGoesOnWhereTheTeardownFails(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, []string{"create ", "destroy ", "create two"}, p.happened())
 
-	// The host's stop.
+	// A stop after that start waited for nothing of the teardown above, and is not told of it.
+	p.destroy = nil
+	_, err = p.StopConnection(t.Context(), "a")
+	require.NoError(t, err)
+
+	// A host's stop that fails.
+	_, err = p.start(t.Context(), "two")
+	require.NoError(t, err)
+	p.destroy = errors.New("the client would not close")
 	_, err = p.StopConnection(t.Context(), "a")
 	require.Error(t, err)
 	third, err := p.start(t.Context(), "three")
@@ -285,5 +293,79 @@ func TestReachedKeepsTheClientOfItsLease(t *testing.T) {
 	}, 100*time.Millisecond, time.Millisecond, "the client was destroyed under Reached")
 	answerReached()
 	require.NoError(t, (<-answered).err)
+	require.Equal(t, []string{"create ", "destroy ", "create two"}, p.happened())
+}
+
+// slot is what stands under the connection "a".
+func (p *answeredPlugin) slot() *clientSlot[string] {
+	p.Controller.mu.Lock()
+	defer p.Controller.mu.Unlock()
+	return p.clients["a"]
+}
+
+// A stop or a Close that waits for the client of before is told what its teardown failed with.
+func TestWhoWaitsForTheOldClientIsToldItsTeardownError(t *testing.T) {
+	failed := errors.New("the client would not close")
+	stop := func(ctx context.Context, p *answeredPlugin) error {
+		_, err := p.StopConnection(ctx, "a")
+		return err
+	}
+	for name, c := range map[string]struct {
+		later bool // Another answer came while the first one's client waited.
+		end   func(context.Context, *answeredPlugin) error
+	}{
+		"a stop":                      {end: stop},
+		"a stop after a later answer": {later: true, end: stop},
+		"a close":                     {end: func(_ context.Context, p *answeredPlugin) error { return p.Close() }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := newAnsweredPlugin(t)
+			p.destroy = failed
+			_, err := p.start(t.Context(), "")
+			require.NoError(t, err)
+			_, release := p.use(t)
+			starts := []<-chan startAnswer{p.startAside(t.Context(), "two")}
+			p.awaitPending(t)
+			if c.later {
+				starts = append(starts, p.startAside(t.Context(), "three"))
+				require.Eventually(t, func() bool { return p.slot().accepted == "three" }, 5*time.Second, time.Millisecond)
+			}
+			waiting := p.slot()
+			ended := make(chan error, 1)
+			go func() { ended <- c.end(t.Context(), p) }()
+			require.Eventually(t, func() bool {
+				p.Controller.mu.Lock()
+				defer p.Controller.mu.Unlock()
+				return waiting.stopping
+			}, 5*time.Second, time.Millisecond)
+			release()
+			require.ErrorIs(t, <-ended, failed)
+			for _, started := range starts {
+				require.Error(t, (<-started).err)
+			}
+			require.Equal(t, []string{"create ", "destroy "}, p.happened())
+		})
+	}
+}
+
+// Who gave up the start that retires the old client leaves a generation behind that is canceled. It is not joined.
+func TestAStartAfterOneThatWasGivenUpMakesItsClient(t *testing.T) {
+	p := newAnsweredPlugin(t)
+	_, err := p.start(t.Context(), "")
+	require.NoError(t, err)
+	_, release := p.use(t)
+	ctx, giveUp := context.WithCancel(t.Context())
+	given := p.startAside(ctx, "two")
+	p.awaitPending(t)
+	giveUp()
+	canceled := p.slot()
+	require.Eventually(t, func() bool { return canceled.ctx.Err() != nil }, 5*time.Second, time.Millisecond)
+
+	again := p.startAside(t.Context(), "two")
+	require.Eventually(t, func() bool { return p.slot() != canceled }, 5*time.Second, time.Millisecond)
+	release()
+	require.Error(t, (<-given).err)
+	got := <-again
+	require.NoError(t, got.err)
 	require.Equal(t, []string{"create ", "destroy ", "create two"}, p.happened())
 }

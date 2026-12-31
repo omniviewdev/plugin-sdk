@@ -77,6 +77,10 @@ func TestCredentialStartProjectionPreservesOrdinaryErrorIdentity(t *testing.T) {
 		require.Same(t, err, store.CredentialStartError(err))
 	}
 
+	// A provider that found another system and could not get a credential says the first: the person is asked.
+	moved := errors.Join(resourcev2.NewReplaced("sha256:two"), SourceError(1))
+	require.Same(t, moved, store.CredentialStartError(moved))
+
 	// The controller joins cleanup errors on its normal path. The opted-in
 	// start must preserve the original native error in that tree, not replace it.
 	var lookup error

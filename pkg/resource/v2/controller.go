@@ -99,6 +99,8 @@ type clientSlot[T any] struct {
 	// replaces is the client that this one takes the place of, while that one still ends. Nothing is lent meanwhile.
 	// startSlotLocked sets it, and startClient ends it and clears it.
 	replaces *clientSlot[T]
+	// retireErr is what the teardown of replaces failed with, for who stopped this one meanwhile. It is set before ready.
+	retireErr error
 }
 
 // credentialHook embeds a private slot; only the module-internal credential

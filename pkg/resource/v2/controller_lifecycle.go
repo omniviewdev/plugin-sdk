@@ -230,11 +230,14 @@ func (c *Controller[T]) startClient(spanCtx context.Context, s *clientSlot[T]) {
 	}()
 	if old := s.replaces; old != nil {
 		// As at a stop, and whole before the new client is asked for. stopSlot logs what fails: the client is gone
-		// either way, so the start goes on.
+		// either way, so the start goes on. Who stops s meanwhile waits for that teardown, and is told of the failure.
 		span.AddEvent("retire_replaced_client")
-		_ = c.stopSlot(old)
+		err := c.stopSlot(old)
 		c.mu.Lock()
 		s.replaces = nil
+		if s.stopping {
+			s.retireErr = err
+		}
 		c.mu.Unlock()
 	}
 	// A stop can have come meanwhile. No client is made for it.
@@ -274,6 +277,8 @@ func (c *Controller[T]) startClient(spanCtx context.Context, s *clientSlot[T]) {
 // the slot is freed and waiters are released. A start whose generation is
 // canceled (the creator cancels, or StopConnection, reconfiguration or Close
 // runs) is released the same way once its callbacks have had a moment to return.
+// A canceled start that is still retiring the client of before is released only
+// when that client has ended.
 // See Lifecycle for callbacks that ignore their context.
 //
 // Failure drains and destroys any returned client and retains only safe FAILED
@@ -358,14 +363,15 @@ func (c *Controller[T]) StartConnection(ctx context.Context, id string) (status 
 // A client that was made without the answer a start carries may reach the system
 // from before it, so it is not joined: it is canceled here, and the new
 // generation takes its place at once, so that later starts join that one. Its
-// startClient ends the old one first.
+// startClient ends the old one first. A generation of the same answer that was
+// canceled is not joined either: the start that carries it was not.
 func (c *Controller[T]) startSlotLocked(
 	ctx context.Context,
 	connection types.Connection,
 ) (*clientSlot[T], bool, error) {
 	accepted, _ := AcceptedTarget(ctx)
 	old := c.clients[connection.ID]
-	if old != nil && (accepted == "" || accepted == old.accepted) {
+	if old != nil && (accepted == "" || accepted == old.accepted && old.ctx.Err() == nil) {
 		return old, false, nil
 	}
 	nonce, err := newCatalogNonce()
@@ -412,6 +418,7 @@ func (c *Controller[T]) stopSlot(s *clientSlot[T]) error {
 	s.destroy.Do(func() {
 		<-s.ready
 		s.users.Wait()
+		defer func() { s.destroyErr = errors.Join(s.retireErr, s.destroyErr) }()
 		_, span, finish := lifecycleStart(context.WithoutCancel(s.ctx), "destroy")
 		defer func() { finish(s.destroyErr) }()
 		if s.client != nil {
