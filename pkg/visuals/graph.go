@@ -6,11 +6,14 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/signals/unit"
+	"github.com/omniviewdev/plugin-sdk/pkg/typeselect"
 )
 
 // MaxGraphBytes bounds the text of one graph section. It is the bound of a
@@ -24,6 +27,7 @@ const (
 	maxGraphChips     = 4
 	maxGraphFacts     = 14
 	maxGraphTier      = 15
+	maxGraphLineTypes = 16
 	minGraphFold      = 2
 	maxGraphFold      = 50
 	maxGraphWarnings  = 32
@@ -68,6 +72,10 @@ type GraphTypeHint struct {
 	Form    string          `json:"form,omitempty"`
 	GroupBy *GraphFactHint  `json:"groupBy,omitempty"`
 	Chips   []GraphChipHint `json:"chips,omitempty"`
+	Line    *GraphLineHint  `json:"line,omitempty"`
+
+	// Missing draws what the resource names and nothing answers.
+	Missing *GraphMissingHint `json:"missing,omitempty"`
 }
 
 // cut is how many more bytes the hint encodes to than what is held of it. A
@@ -102,6 +110,27 @@ type GraphChipHint struct {
 	Fact           string   `json:"fact"`
 	Format         string   `json:"format,omitempty"`
 	AttentionAbove *float64 `json:"attentionAbove,omitempty"`
+}
+
+// GraphLineHint colors the lines that begin at the resource and says what the
+// color means. Relations limits it to those relationship types; without it, the
+// hint is for every line that begins there.
+type GraphLineHint struct {
+	Tone      Tone     `json:"tone"`
+	Label     string   `json:"label"`
+	Relations []string `json:"relations,omitempty"`
+}
+
+// GraphMissingHint names something that the resource leads to by a fact of the
+// resource itself. A host that has listed all of Types, resource types of the
+// target's provider, and has no line of one of Relations that begins at the
+// resource and ends at one of Types, may draw a card for it: the fact is its
+// name and Label its kind. The host claims nothing more than that it has none.
+type GraphMissingHint struct {
+	Fact      string   `json:"fact"`
+	Label     string   `json:"label"`
+	Relations []string `json:"relations"`
+	Types     []string `json:"types"`
 }
 
 // GraphHintError can be shown by plugin verification without disclosing the
@@ -256,7 +285,7 @@ func graphMember(field string) bool {
 	case "type", "role", "first", graphTarget, "provider", "field", "key", "op", "value",
 		"tier", graphFoldKey, "atLeast", "form", "fact", "format", "attentionAbove",
 		"id", "label", "keepTogether", "lanes", "direction", "dock", "stackAt",
-		"by", "dimension", "name":
+		"by", "dimension", "name", "line", "tone", "missing":
 		return true
 	}
 	return graphListLimit(field) != 0
@@ -395,8 +424,19 @@ func (t *GraphTypeHint) validate(plugin string, facts map[string]bool) error {
 	if t.GroupBy != nil && !factName(t.GroupBy.Fact) {
 		return errors.New("groupBy.fact must be a recorded fact name")
 	}
-	if t.Tier == nil && t.Fold == nil && t.Form == "" && t.GroupBy == nil && len(t.Chips) == 0 {
-		return errors.New("declare at least one of tier, fold, form, groupBy or chips")
+	if t.Tier == nil && t.Fold == nil && t.Form == "" && t.GroupBy == nil && len(t.Chips) == 0 &&
+		t.Line == nil && t.Missing == nil {
+		return errors.New("declare at least one of tier, fold, form, groupBy, chips, line or missing")
+	}
+	if t.Line != nil {
+		if err := t.Line.validate(); err != nil {
+			return fmt.Errorf("line: %w", err)
+		}
+	}
+	if t.Missing != nil {
+		if err := t.Missing.validate(); err != nil {
+			return fmt.Errorf("missing: %w", err)
+		}
 	}
 	for i := range t.Chips {
 		if err := t.Chips[i].validate(); err != nil {
@@ -430,6 +470,66 @@ func (t *GraphTypeHint) validateWhen(plugin string) error {
 		return errors.New("a foreign target requires a when selector on a fact named <plugin>.<fact>")
 	}
 	return nil
+}
+
+func (l *GraphLineHint) validate() error {
+	if !validTone(l.Tone) {
+		return errors.New("tone must be a tone of the kit")
+	}
+	if err := validateMeaning(l.Label); err != nil {
+		return err
+	}
+	if l.Relations == nil {
+		return nil
+	}
+	return validateRelations(l.Relations)
+}
+
+func (m *GraphMissingHint) validate() error {
+	if !factName(m.Fact) {
+		return errors.New("fact must be a recorded fact name")
+	}
+	if err := validateMeaning(m.Label); err != nil {
+		return err
+	}
+	if err := validateRelations(m.Relations); err != nil {
+		return err
+	}
+	if len(m.Types) == 0 || len(m.Types) > maxGraphLineTypes {
+		return fmt.Errorf("types must name 1 to %d resource types", maxGraphLineTypes)
+	}
+	for i, typ := range m.Types {
+		if !typeselect.Valid(typ) || wildcardTarget(typ) || slices.Contains(m.Types[:i], typ) {
+			return fmt.Errorf("types[%d] must be a distinct resource type without a wildcard", i)
+		}
+	}
+	return nil
+}
+
+func validateMeaning(label string) error {
+	if strings.TrimSpace(label) == "" || utf8.RuneCountInString(label) > maxLabelRunes ||
+		strings.ContainsFunc(label, invisible) {
+		return fmt.Errorf("label must have 1 to %d visible characters", maxLabelRunes)
+	}
+	return nil
+}
+
+func validateRelations(relations []string) error {
+	if len(relations) == 0 || len(relations) > maxGraphLineTypes {
+		return fmt.Errorf("relations must name 1 to %d relationship types", maxGraphLineTypes)
+	}
+	for i, typ := range relations {
+		if !resourcev2.RelationshipType(typ).Valid() || slices.Contains(relations[:i], typ) {
+			return fmt.Errorf("relations[%d] must be a distinct relationship type", i)
+		}
+	}
+	return nil
+}
+
+// invisible reports a character that is drawn as nothing or changes how its neighbors read: a control, a format
+// character (a zero width space, a change of direction), or a line or paragraph separator.
+func invisible(r rune) bool {
+	return unicode.In(r, unicode.Cc, unicode.Cf, unicode.Zl, unicode.Zp)
 }
 
 func (c *GraphChipHint) validate() error {

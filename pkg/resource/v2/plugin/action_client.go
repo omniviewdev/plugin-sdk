@@ -258,9 +258,13 @@ func validatePreparedAction(
 		if scope != sdkaction.ScopeConnection {
 			// Reuse catalog admission on only the observed type, preserving its
 			// identity, scope and capability checks without loading other types.
+			// Its keys were admitted with the whole catalog, which alone says the
+			// kinds that the provider adds: a type by itself cannot name them.
+			observed := *typ
+			observed.Keys = nil
 			if _, err := resourcev2.AdmitCatalogOperation(resourcev2.Catalog{
 				Provider: provider,
-				Types:    []resourcev2.ResourceType{*typ},
+				Types:    []resourcev2.ResourceType{observed},
 				Revision: revision,
 				Coverage: resourcev2.Coverage{Kind: "partial", Reason: "only the observed type is included"},
 			}, in); err != nil {
