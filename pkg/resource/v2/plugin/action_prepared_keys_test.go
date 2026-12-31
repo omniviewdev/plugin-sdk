@@ -1,4 +1,4 @@
-package plugin
+package plugin //nolint:testpackage // The test calls the unexported admission of a prepared action.
 
 import (
 	"context"
