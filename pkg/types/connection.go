@@ -423,6 +423,9 @@ type ConnectionStatus struct {
 	// the plugin cannot tell. Both travel only to a host that announced resourcev2.FeatureWrites.
 	Place      string `budget:"free-when-absent" json:"place,omitempty"`
 	PlaceState string `budget:"free-when-absent" json:"placeState,omitempty"`
+	// Found is how the SDK carries the name in resourcev2.NewReplaced to a host. A plugin does not set it, and a host
+	// reads it with resourcev2.FoundTarget.
+	Found string `budget:"free-when-absent" json:"found,omitempty"`
 }
 
 const (

@@ -609,6 +609,9 @@ message Request {
 message ConnectionInput {
   string operation = 1;
   string id = 2;
+  // accepted is, on a start, the name of the system that a person has answered for (FeatureConnectionAccepted). A host
+  // sends it only to a plugin that states the trait.
+  string accepted = 3;
 }
 
 // Connections remain shared SDK domain, encoded independently from tagged bodies.

@@ -14,6 +14,7 @@ func saidStatus(status types.ConnectionStatus) types.ConnectionStatus {
 	if status.Status != types.ConnectionStatusPending || !status.WaitsFor.Known() {
 		status.WaitsFor = ""
 	}
+	status.Found = "" // Only encodeFound sends one.
 	if status.ClientID != "" && resourcev2.ValidateOperationID(status.ClientID) != nil {
 		status.ClientID = ""
 	}

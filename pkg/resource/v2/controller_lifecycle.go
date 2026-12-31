@@ -66,7 +66,8 @@ func (c *Controller[T]) lease(ctx context.Context, route AccessRoute) (context.C
 	}
 	c.mu.Lock()
 	s := c.clients[route.Connection]
-	if s == nil || s.stopping {
+	// While the client of before ends, a lease is refused as during a stop: its teardown may be the one that asks.
+	if s == nil || s.stopping || s.replaces != nil {
 		c.mu.Unlock()
 		cancel()
 		obs.Reject(ctx, lifecycleLogger(), "lease", "INVALID_REQUEST", "reason", "connection_not_started")
@@ -227,6 +228,22 @@ func (c *Controller[T]) startClient(spanCtx context.Context, s *clientSlot[T]) {
 			}
 		}
 	}()
+	if old := s.replaces; old != nil {
+		// As at a stop, and whole before the new client is asked for. stopSlot logs what fails: the client is gone
+		// either way, so the start goes on. Who stops s meanwhile waits for that teardown, and is told of the failure.
+		span.AddEvent("retire_replaced_client")
+		err := c.stopSlot(old)
+		c.mu.Lock()
+		s.replaces = nil
+		if s.stopping {
+			s.retireErr = err
+		}
+		c.mu.Unlock()
+	}
+	// A stop can have come meanwhile. No client is made for it.
+	if s.err = s.ctx.Err(); s.err != nil {
+		return
+	}
 	connection := cloneConnection(s.connection)
 	timeout := c.acquisitionTimeout(s.ctx)
 	session, _ := SessionFromContext(s.ctx)
@@ -247,6 +264,10 @@ func (c *Controller[T]) startClient(spanCtx context.Context, s *clientSlot[T]) {
 }
 
 // StartConnection starts one configured profile or joins its in-flight startup.
+// A start that carries a person's answer (AcceptedTarget) joins only the client
+// or startup of a start that carried that very answer: any other is first retired
+// whole, as StopConnection does it, and then CreateClient gets the answer. No
+// acquisition timeout bounds that retirement, as none bounds a stop.
 // The creator's cancellation cancels startup until construction completes;
 // cancellation of another waiter only ends that wait. Accepted generations then
 // outlive the initiating request. CreateClient and OnStart must both succeed
@@ -256,6 +277,8 @@ func (c *Controller[T]) startClient(spanCtx context.Context, s *clientSlot[T]) {
 // the slot is freed and waiters are released. A start whose generation is
 // canceled (the creator cancels, or StopConnection, reconfiguration or Close
 // runs) is released the same way once its callbacks have had a moment to return.
+// A canceled start that is still retiring the client of before is released only
+// when that client has ended.
 // See Lifecycle for callbacks that ignore their context.
 //
 // Failure drains and destroys any returned client and retains only safe FAILED
@@ -333,20 +356,37 @@ func (c *Controller[T]) StartConnection(ctx context.Context, id string) (status 
 	}), nil
 }
 
-// startSlotLocked publishes one pending generation under mu. stopSlot owns its
-// cancellation and teardown; only the creator attaches startup request cancellation.
+// startSlotLocked publishes one pending generation under mu, or answers the one
+// to join. stopSlot owns its cancellation and teardown; only the creator attaches
+// startup request cancellation.
+//
+// A client that was made without the answer a start carries may reach the system
+// from before it, so it is not joined: it is canceled here, and the new
+// generation takes its place at once, so that later starts join that one. Its
+// startClient ends the old one first. A generation of the same answer that was
+// canceled is not joined either: the start that carries it was not.
 func (c *Controller[T]) startSlotLocked(
 	ctx context.Context,
 	connection types.Connection,
 ) (*clientSlot[T], bool, error) {
-	if s := c.clients[connection.ID]; s != nil {
-		return s, false, nil
+	accepted, _ := AcceptedTarget(ctx)
+	old := c.clients[connection.ID]
+	if old != nil && (accepted == "" || accepted == old.accepted && old.ctx.Err() == nil) {
+		return old, false, nil
 	}
 	nonce, err := newCatalogNonce()
 	if err != nil {
 		return nil, false, err
 	}
-	s := &clientSlot[T]{connection: connection, ready: make(chan struct{}), catalogNonce: nonce, id: rand.Text()}
+	if old != nil {
+		c.metadataStopLocked(old)
+		old.stopping = true
+		old.cancel()
+	}
+	s := &clientSlot[T]{
+		connection: connection, ready: make(chan struct{}), catalogNonce: nonce, id: rand.Text(),
+		accepted: accepted, replaces: old,
+	}
 	//nolint:gosec // G118: stopSlot cancels and drains the owned generation.
 	s.ctx, s.cancel = context.WithCancel(c.ctx)
 	session, _ := SessionFromContext(ctx)
@@ -378,6 +418,7 @@ func (c *Controller[T]) stopSlot(s *clientSlot[T]) error {
 	s.destroy.Do(func() {
 		<-s.ready
 		s.users.Wait()
+		defer func() { s.destroyErr = errors.Join(s.retireErr, s.destroyErr) }()
 		_, span, finish := lifecycleStart(context.WithoutCancel(s.ctx), "destroy")
 		defer func() { finish(s.destroyErr) }()
 		if s.client != nil {

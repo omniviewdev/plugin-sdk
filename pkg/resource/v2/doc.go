@@ -93,7 +93,8 @@
 // routinely take tens of seconds. When it passes, the start fails with TIMEOUT,
 // the pending slot is freed, waiters are released and a later start can succeed. A
 // canceled start is released the same way once its callbacks have had a moment to
-// return. The deadline ends when acquisition succeeds; it is never the lifetime of
+// return, except one that is still retiring the client of before (AcceptedTarget):
+// it is released when that client has ended. The deadline ends when acquisition succeeds; it is never the lifetime of
 // the client or its generation context. See Lifecycle for the guarantee when
 // CreateClient ignores its context.
 // Providers resolve ConnectionAcquisitionTimeout themselves only for other
