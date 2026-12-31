@@ -3,6 +3,23 @@
 The contract changes of each release of the SDK, from the snapshots of its surfaces (pkg/contract/snapshots).
 Written by hack/release.sh; do not edit a section by hand.
 
+## v0.89.0 - 2026-12-31
+
+### Contract changes
+
+No contract changes.
+
+## Notes for plugin authors: v0.89.0
+
+Nothing has to change in a plugin. A visual pack with `line` or `missing` needs a host that is built with this version:
+older hosts, and an older `ov`, refuse the pack (K010). Set `min_ide_version` to the first Omniview that has it.
+
+- **Lines with a color.** `graph.types[].line` colors the lines that begin at a resource, with a tone and a label that
+  says what the color means, for all of its lines or for some relationship types. (#388)
+- **What is missing.** `graph.types[].missing` names, by a fact of the resource, what the resource leads to. A host that
+  has listed those types and has no such line may draw a card for it. (#388)
+- **Actions on a type with a key kind of your own.** They were refused by the client. They run now. (#388)
+
 ## v0.88.0 - 2026-12-31
 
 ### Contract changes
