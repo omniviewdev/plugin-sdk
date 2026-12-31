@@ -49,6 +49,7 @@ var extensionFeatures = []resourcev2.Feature{
 	resourcev2.FeatureStreamWriteProof, resourcev2.FeatureConnectionClientID,
 	resourcev2.FeatureLeavingField,
 	resourcev2.FeatureActionFormPaths,
+	resourcev2.FeatureWrites,
 }
 
 // dutyFeatures are the traits that ask a host to do something with what it is sent. A host that does not do it would
@@ -58,6 +59,7 @@ var extensionFeatures = []resourcev2.Feature{
 var dutyFeatures = []resourcev2.Feature{
 	resourcev2.FeatureActivityRun, resourcev2.FeatureActionFormHints, resourcev2.FeatureActionPlan,
 	resourcev2.FeatureConnectionTarget, resourcev2.FeatureConnectionUnpromptedSignIn,
+	resourcev2.FeatureConnectionAccepted,
 }
 
 const (
@@ -226,6 +228,7 @@ func serverFeatures(ctx context.Context, f resourcev2.FeatureSet, previews bool)
 	announced := md.Get(featureExtensionsMetadata)
 	for _, trait := range [...]resourcev2.Feature{
 		resourcev2.FeatureActionCancellation, resourcev2.FeaturePreparedActions, resourcev2.FeatureActionReceipts,
+		resourcev2.FeatureConnectionAccepted,
 	} {
 		if announcedIn(announced, trait) && !f.Has(trait) {
 			f.Traits = append(f.Traits, trait)

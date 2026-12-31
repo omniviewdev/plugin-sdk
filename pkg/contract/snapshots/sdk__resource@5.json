@@ -1,14 +1,14 @@
 {
   "id": "sdk/resource@5",
   "native": "ResourceWire",
-  "revision": 26,
+  "revision": 29,
   "kind": [
     "proto",
     "wire-json",
     "traits"
   ],
   "direction": "both",
-  "digest": "sha256:6aaa120b62f020691df3ec6e0e2ef55f849cb3dbb5c04ae89e644b5e4bf1bfa5",
+  "digest": "sha256:a57006cac3dce7dc89024240b4aa1c4efdca60a075ad5e6dee42d064f192b2d1",
   "items": [
     {
       "key": "enum:omniview.sdk.common.v1.ConnectionAutoConnectRetry",
@@ -343,6 +343,10 @@
       "since": 9
     },
     {
+      "key": "field:omniview.resource.v2.ConnectionInput.accepted=3:singular:string:json=accepted",
+      "since": 29
+    },
+    {
       "key": "field:omniview.resource.v2.ConnectionInput.id=2:singular:string:json=id",
       "since": 1
     },
@@ -591,6 +595,14 @@
       "since": 1
     },
     {
+      "key": "field:omniview.resource.v2.FieldProblem.message=2:singular:string:json=message",
+      "since": 27
+    },
+    {
+      "key": "field:omniview.resource.v2.FieldProblem.path=1:singular:string:json=path",
+      "since": 27
+    },
+    {
       "key": "field:omniview.resource.v2.GetInput.reference=2:singular:omniview.resource.v2.ResourceReference:json=reference",
       "since": 1
     },
@@ -779,6 +791,18 @@
       "since": 1
     },
     {
+      "key": "field:omniview.resource.v2.ObserveRunRequest.handle=2:singular:omniview.resource.v2.RunHandle:json=handle",
+      "since": 27
+    },
+    {
+      "key": "field:omniview.resource.v2.ObserveRunRequest.head=1:singular:omniview.resource.v2.WriteHead:json=head",
+      "since": 27
+    },
+    {
+      "key": "field:omniview.resource.v2.ObserveRunResponse.answer=1:singular:omniview.resource.v2.RunAnswer:json=answer",
+      "since": 27
+    },
+    {
       "key": "field:omniview.resource.v2.OneOfScope.values=1:repeated:string:json=values",
       "since": 1
     },
@@ -957,6 +981,10 @@
     {
       "key": "field:omniview.resource.v2.Request.version=1:singular:uint32:json=version",
       "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.Request.write=11:singular:omniview.resource.v2.WriteInput:oneof=operation:json=write",
+      "since": 27
     },
     {
       "key": "field:omniview.resource.v2.ResourceAddress.authority=2:singular:string:json=authority",
@@ -1143,6 +1171,10 @@
       "since": 1
     },
     {
+      "key": "field:omniview.resource.v2.ResourceType.writes=25:repeated:omniview.resource.v2.WriteDeclaration:json=writes",
+      "since": 27
+    },
+    {
       "key": "field:omniview.resource.v2.Response.catalog=2:singular:omniview.resource.v2.Catalog:oneof=result:json=catalog",
       "since": 1
     },
@@ -1171,12 +1203,68 @@
       "since": 1
     },
     {
+      "key": "field:omniview.resource.v2.Response.run=10:singular:omniview.resource.v2.RunAnswer:oneof=result:json=run",
+      "since": 27
+    },
+    {
       "key": "field:omniview.resource.v2.Response.value=5:singular:omniview.resource.v2.Value:oneof=result:json=value",
       "since": 1
     },
     {
       "key": "field:omniview.resource.v2.Response.version=1:singular:uint32:json=version",
       "since": 1
+    },
+    {
+      "key": "field:omniview.resource.v2.RunAnswer.paused=3:singular:string:oneof=answer:json=paused",
+      "since": 27
+    },
+    {
+      "key": "field:omniview.resource.v2.RunAnswer.refused=2:singular:omniview.resource.v2.RunRefusal:oneof=answer:json=refused",
+      "since": 27
+    },
+    {
+      "key": "field:omniview.resource.v2.RunAnswer.report=1:singular:omniview.resource.v2.RunReport:oneof=answer:json=report",
+      "since": 27
+    },
+    {
+      "key": "field:omniview.resource.v2.RunHandle.data=2:singular:bytes:json=data",
+      "since": 27
+    },
+    {
+      "key": "field:omniview.resource.v2.RunHandle.format=1:singular:uint32:json=format",
+      "since": 27
+    },
+    {
+      "key": "field:omniview.resource.v2.RunRefusal.asked=5:singular:bool:json=asked",
+      "since": 27
+    },
+    {
+      "key": "field:omniview.resource.v2.RunRefusal.code=1:singular:string:json=code",
+      "since": 27
+    },
+    {
+      "key": "field:omniview.resource.v2.RunRefusal.fields=4:repeated:omniview.resource.v2.FieldProblem:json=fields",
+      "since": 27
+    },
+    {
+      "key": "field:omniview.resource.v2.RunRefusal.message=2:singular:string:json=message",
+      "since": 27
+    },
+    {
+      "key": "field:omniview.resource.v2.RunRefusal.word=3:singular:string:json=word",
+      "since": 27
+    },
+    {
+      "key": "field:omniview.resource.v2.RunReport.handle=3:singular:omniview.resource.v2.RunHandle:json=handle",
+      "since": 27
+    },
+    {
+      "key": "field:omniview.resource.v2.RunReport.record=2:singular:bytes:json=record",
+      "since": 27
+    },
+    {
+      "key": "field:omniview.resource.v2.RunReport.report_json=1:singular:bytes:json=reportJson",
+      "since": 27
     },
     {
       "key": "field:omniview.resource.v2.SchemaBinding.dialect=3:singular:string:json=dialect",
@@ -1651,6 +1739,50 @@
       "since": 1
     },
     {
+      "key": "field:omniview.resource.v2.WriteDeclaration.consent_json=2:singular:bytes:json=consentJson",
+      "since": 27
+    },
+    {
+      "key": "field:omniview.resource.v2.WriteDeclaration.hints_json=3:singular:bytes:json=hintsJson",
+      "since": 27
+    },
+    {
+      "key": "field:omniview.resource.v2.WriteDeclaration.verb=1:singular:string:json=verb",
+      "since": 27
+    },
+    {
+      "key": "field:omniview.resource.v2.WriteHead.name=5:singular:string:json=name",
+      "since": 27
+    },
+    {
+      "key": "field:omniview.resource.v2.WriteHead.place=6:singular:string:json=place",
+      "since": 27
+    },
+    {
+      "key": "field:omniview.resource.v2.WriteHead.route=1:singular:omniview.resource.v2.AccessRoute:json=route",
+      "since": 27
+    },
+    {
+      "key": "field:omniview.resource.v2.WriteHead.run_id=2:singular:string:json=runId",
+      "since": 27
+    },
+    {
+      "key": "field:omniview.resource.v2.WriteHead.target=4:singular:omniview.resource.v2.TypeActionTarget:json=target",
+      "since": 27
+    },
+    {
+      "key": "field:omniview.resource.v2.WriteHead.verb=3:singular:string:json=verb",
+      "since": 27
+    },
+    {
+      "key": "field:omniview.resource.v2.WriteInput.head=1:singular:omniview.resource.v2.WriteHead:json=head",
+      "since": 27
+    },
+    {
+      "key": "field:omniview.resource.v2.WriteInput.input=2:singular:omniview.resource.v2.Value:json=input",
+      "since": 27
+    },
+    {
       "key": "field:omniview.sdk.common.v1.ActionTargetBuilder.label=1:singular:string:json=label",
       "since": 1
     },
@@ -1903,6 +2035,10 @@
       "since": 1
     },
     {
+      "key": "message:omniview.resource.v2.FieldProblem",
+      "since": 27
+    },
+    {
       "key": "message:omniview.resource.v2.GetInput",
       "since": 1
     },
@@ -1957,6 +2093,14 @@
     {
       "key": "message:omniview.resource.v2.NullValue",
       "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.ObserveRunRequest",
+      "since": 27
+    },
+    {
+      "key": "message:omniview.resource.v2.ObserveRunResponse",
+      "since": 27
     },
     {
       "key": "message:omniview.resource.v2.OneOfScope",
@@ -2041,6 +2185,22 @@
     {
       "key": "message:omniview.resource.v2.Response",
       "since": 1
+    },
+    {
+      "key": "message:omniview.resource.v2.RunAnswer",
+      "since": 27
+    },
+    {
+      "key": "message:omniview.resource.v2.RunHandle",
+      "since": 27
+    },
+    {
+      "key": "message:omniview.resource.v2.RunRefusal",
+      "since": 27
+    },
+    {
+      "key": "message:omniview.resource.v2.RunReport",
+      "since": 27
     },
     {
       "key": "message:omniview.resource.v2.SchemaBinding",
@@ -2183,6 +2343,18 @@
       "since": 1
     },
     {
+      "key": "message:omniview.resource.v2.WriteDeclaration",
+      "since": 27
+    },
+    {
+      "key": "message:omniview.resource.v2.WriteHead",
+      "since": 27
+    },
+    {
+      "key": "message:omniview.resource.v2.WriteInput",
+      "since": 27
+    },
+    {
       "key": "message:omniview.sdk.common.v1.ActionTargetBuilder",
       "since": 1
     },
@@ -2257,6 +2429,10 @@
     {
       "key": "negotiated:trait:conditionsWithoutStatus",
       "since": 9
+    },
+    {
+      "key": "negotiated:trait:connectionAccepted",
+      "since": 29
     },
     {
       "key": "negotiated:trait:connectionClientId",
@@ -2349,6 +2525,10 @@
     {
       "key": "negotiated:trait:typePresentation",
       "since": 2
+    },
+    {
+      "key": "negotiated:trait:writes",
+      "since": 27
     },
     {
       "key": "prop:action.Accepts.selection:string",
@@ -3075,6 +3255,14 @@
       "since": 12
     },
     {
+      "key": "prop:resourcev2.CannotReport.final:bool:optional",
+      "since": 28
+    },
+    {
+      "key": "prop:resourcev2.CannotReport.seen:[]resourcev2.RunObject:optional",
+      "since": 28
+    },
+    {
       "key": "prop:resourcev2.ColumnDefinition.accessor:string",
       "since": 1
     },
@@ -3191,8 +3379,40 @@
       "since": 1
     },
     {
+      "key": "prop:resourcev2.CreateFacts.answersOnce:string",
+      "since": 28
+    },
+    {
+      "key": "prop:resourcev2.CreateFacts.effects:[]resourcev2.SideEffect",
+      "since": 28
+    },
+    {
+      "key": "prop:resourcev2.CreateFacts.naming:string",
+      "since": 28
+    },
+    {
+      "key": "prop:resourcev2.CreateFacts.overwrites:string",
+      "since": 28
+    },
+    {
       "key": "prop:resourcev2.QueryScope.@:[]resourcev2.ScopeConstraint",
       "since": 1
+    },
+    {
+      "key": "prop:resourcev2.Reason.code:string",
+      "since": 28
+    },
+    {
+      "key": "prop:resourcev2.Reason.fields:map[string]string:optional",
+      "since": 28
+    },
+    {
+      "key": "prop:resourcev2.Reason.message:string",
+      "since": 28
+    },
+    {
+      "key": "prop:resourcev2.Reason.word:string:optional",
+      "since": 28
     },
     {
       "key": "prop:resourcev2.RelationshipExtractor.fieldPath:string:optional",
@@ -3311,6 +3531,94 @@
       "since": 1
     },
     {
+      "key": "prop:resourcev2.RunEnd.complete:bool:optional",
+      "since": 28
+    },
+    {
+      "key": "prop:resourcev2.RunEnd.effect:string",
+      "since": 28
+    },
+    {
+      "key": "prop:resourcev2.RunEnd.more:uint32:optional",
+      "since": 28
+    },
+    {
+      "key": "prop:resourcev2.RunEnd.objects:[]resourcev2.RunObject:optional",
+      "since": 28
+    },
+    {
+      "key": "prop:resourcev2.RunEnd.outcome:string",
+      "since": 28
+    },
+    {
+      "key": "prop:resourcev2.RunEnd.reason:resourcev2.Reason:optional",
+      "since": 28
+    },
+    {
+      "key": "prop:resourcev2.RunEnd.reference:resourcev2.ResourceReference:optional",
+      "since": 28
+    },
+    {
+      "key": "prop:resourcev2.RunEnd.usable:bool:optional",
+      "since": 28
+    },
+    {
+      "key": "prop:resourcev2.RunEnd.warnings:[]string:optional",
+      "since": 28
+    },
+    {
+      "key": "prop:resourcev2.RunObject.change:string:optional",
+      "since": 28
+    },
+    {
+      "key": "prop:resourcev2.RunObject.effect:string:optional",
+      "since": 28
+    },
+    {
+      "key": "prop:resourcev2.RunObject.label:string",
+      "since": 28
+    },
+    {
+      "key": "prop:resourcev2.RunObject.reference:resourcev2.ResourceReference:optional",
+      "since": 28
+    },
+    {
+      "key": "prop:resourcev2.RunStatus.againMs:uint32:optional",
+      "since": 28
+    },
+    {
+      "key": "prop:resourcev2.RunStatus.complete:bool:optional",
+      "since": 28
+    },
+    {
+      "key": "prop:resourcev2.RunStatus.effect:string:optional",
+      "since": 28
+    },
+    {
+      "key": "prop:resourcev2.RunStatus.more:uint32:optional",
+      "since": 28
+    },
+    {
+      "key": "prop:resourcev2.RunStatus.objects:[]resourcev2.RunObject:optional",
+      "since": 28
+    },
+    {
+      "key": "prop:resourcev2.RunStatus.reference:resourcev2.ResourceReference:optional",
+      "since": 28
+    },
+    {
+      "key": "prop:resourcev2.RunStatus.state:string",
+      "since": 28
+    },
+    {
+      "key": "prop:resourcev2.RunStatus.waits:[]string:optional",
+      "since": 28
+    },
+    {
+      "key": "prop:resourcev2.RunStatus.warnings:[]string:optional",
+      "since": 28
+    },
+    {
       "key": "prop:resourcev2.ScopeConstraint.dimension:string",
       "since": 1
     },
@@ -3337,6 +3645,22 @@
     {
       "key": "prop:resourcev2.ScopeExtractor.fieldPath:string",
       "since": 1
+    },
+    {
+      "key": "prop:resourcev2.SideEffect.costs:string",
+      "since": 28
+    },
+    {
+      "key": "prop:resourcev2.SideEffect.does:string",
+      "since": 28
+    },
+    {
+      "key": "prop:resourcev2.SideEffect.id:string",
+      "since": 28
+    },
+    {
+      "key": "prop:resourcev2.SideEffect.label:string",
+      "since": 28
     },
     {
       "key": "prop:resourcev2.TypeActionTarget.authority:string",
@@ -3459,6 +3783,18 @@
       "since": 1
     },
     {
+      "key": "prop:types.ConnectionStatus.found:string:optional",
+      "since": 29
+    },
+    {
+      "key": "prop:types.ConnectionStatus.place:string:optional",
+      "since": 27
+    },
+    {
+      "key": "prop:types.ConnectionStatus.placeState:string:optional",
+      "since": 27
+    },
+    {
       "key": "prop:types.ConnectionStatus.status:string",
       "since": 1
     },
@@ -3543,6 +3879,10 @@
       "since": 1
     },
     {
+      "key": "rpc:omniview.resource.v2.ResourceAncillary.ObserveRun:omniview.resource.v2.ObserveRunRequest->omniview.resource.v2.ObserveRunResponse",
+      "since": 27
+    },
+    {
       "key": "rpc:omniview.resource.v2.ResourceAncillary.StreamAction:omniview.resource.v2.ActionStreamRequest->*omniview.resource.v2.ActionStreamEvent",
       "since": 1
     },
@@ -3625,6 +3965,10 @@
     {
       "key": "trait:conditionsWithoutStatus",
       "since": 9
+    },
+    {
+      "key": "trait:connectionAccepted",
+      "since": 29
     },
     {
       "key": "trait:connectionBrowser",
@@ -3777,6 +4121,10 @@
     {
       "key": "trait:typePresentation",
       "since": 0
+    },
+    {
+      "key": "trait:writes",
+      "since": 27
     },
     {
       "key": "value:omniview.sdk.common.v1.ConnectionAutoConnectRetry.CONNECTION_AUTO_CONNECT_RETRY_NONE=1",

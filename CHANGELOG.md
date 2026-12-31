@@ -3,6 +3,68 @@
 The contract changes of each release of the SDK, from the snapshots of its surfaces (pkg/contract/snapshots).
 Written by hack/release.sh; do not edit a section by hand.
 
+## v0.88.0 - 2026-12-31
+
+### Contract changes
+
+- `sdk/resource@5`: revision 26 → 29, 87 items added
+
+## Notes for plugin authors: v0.88.0
+
+Nothing has to change in a plugin. Both new parts need a host that announces them. Omniview 0.38.0 and earlier do not.
+
+- **Creates that are followed.** `Registration.Create` with `CreateFacts` makes an object whose name the backend gives,
+  whose work takes minutes, or whose answer can get lost. `Registration.ObserveRun` with `Lifecycle.Reached` lets the
+  host look later what became of it, also after a restart. A type that declares `Create` gets its creates there and no
+  longer through `Mutate`; updates and deletes stay. An older host still reaches `Create`, but is refused where it could
+  not tell a person what happens. Declaring a create offers it to agents too, as before. See
+  [creates that are followed](docs/resource-v2-api.md#creates-that-are-followed). (#385, #386)
+- **A connection that now reaches another system.** Return `resourcev2.NewReplaced(name)` from `CreateClient` or
+  `CheckConnection`, and follow the connection only when `resourcev2.AcceptedTarget(ctx)` is that name: it is the
+  person's answer. Set `min_ide_version` to the first Omniview that hands answers on. See
+  [taking the answer](docs/connections.md#say-that-a-connection-now-reaches-another-system-and-take-the-answer). (#383)
+
+## v0.87.0 - 2026-12-30
+
+### Contract changes
+
+No contract changes.
+
+## Notes for plugin authors: v0.87.0
+
+The SDK is licensed under Apache-2.0 from this version on. No contract changes. Nothing has to change in a plugin.
+
+- **License.** v0.87.0 is the first version under the Apache License, Version 2.0. v0.86.1 and earlier stay under the
+  AGPL-3.0: the `LICENSE` file of each tag applies to it. A `NOTICE` that lists the SDK with its license needs the new
+  one. (#382)
+- **`ov plugin new`.** Both kinds of new plugin pin `@omniviewdev/kit`, `@omniviewdev/runtime` and
+  `@omniviewdev/vite-plugin` at 0.38.0 and name `min_ide_version: 0.38.0`, so Omniview 0.37 refuses them. The UI
+  template writes its tab with `defineOffer` in place of `defineViewOffer`. A plugin that exists already is not changed,
+  but runtime 0.37.0 and later have no `defineViewOffer`: when you raise the runtime, write `defineOffer(point, { … })`,
+  with `when` as in the template. (#375)
+- **Views in TypeScript.** `docs/ov.md` says how a plugin with a `ui/` writes a view as `<name>.view.ts`, from which the
+  build writes the YAML. (#377)
+- **`NativeAuthorityHint`.** The docs say now what a host relies on: the `ID` is the same in the next process of the
+  plugin and changes only with the system. Omniview may ask the person when it changes. Do not make an `ID` up for a
+  process; leave the hint out where nothing native says one. (#381)
+
+## v0.86.1 - 2026-12-27
+
+### Contract changes
+
+No contract changes.
+
+## Notes for plugin authors: v0.86.1
+
+No contract changes. `ov plugin pack`, `check` and `verify` treat the files that a check names differently. (#379)
+
+- A package holds the `docs` page of each check and the `steps` file of each manual fix now. Before, `pack` left them
+  out without a word.
+- The paths start beside `plugin.yaml`, not beside the check pack. A named file that is not there, is over 64 KiB, is a
+  link or not a regular file, or is empty or not UTF-8 is an error. Move the files, or correct their names.
+- `verify` refuses an archive that an earlier `ov` packed without these files.
+- More than 1 MiB of these files in one plugin is a warning: a host keeps no more.
+
 ## v0.86.0 - 2026-12-27
 
 ### Contract changes

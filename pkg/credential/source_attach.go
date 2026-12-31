@@ -291,6 +291,10 @@ func (s *sourceStore) SnapshotCredentialSources(
 }
 
 func (*sourceStore) CredentialStartError(err error) error {
+	// Another system was found, whatever else is joined to it: the person is asked about it.
+	if resourcev2.FoundTarget(err) != "" {
+		return err
+	}
 	// Native errors are not credential RPC results. Leave them untouched,
 	// including their identity and any existing resource classification.
 	var class classError

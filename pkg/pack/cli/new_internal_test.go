@@ -89,9 +89,10 @@ func TestNewEndsAnInstallThatHangs(t *testing.T) {
 }
 
 func TestMinVersionIsAskedOnlyOfAStableRelease(t *testing.T) {
-	manifest := []byte("id: a1\n# No key yet.\nname: A\n")
+	manifest := []byte("id: a1\nname: A\n# exports:\n#   connections:\n")
 	for _, pin := range []string{"0.0.0-nightly.20261226.180.1", "0.37.0-rc.1", "0.36.0", "latest"} {
 		require.Equal(t, manifest, withMinVersion(manifest, pin), pin)
 	}
-	require.Equal(t, "id: a1\nname: A\nmin_ide_version: 0.37.1\n", string(withMinVersion(manifest, "0.37.1")))
+	// The key is added and the template's comments stay.
+	require.Equal(t, string(manifest)+"min_ide_version: 0.37.1\n", string(withMinVersion(manifest, "0.37.1")))
 }

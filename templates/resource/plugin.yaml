@@ -2,8 +2,6 @@ id: template-resource
 name: Template Resource
 version: 0.1.0
 description: A backend with one list of notes.
-# No `min_ide_version` yet: the builds of Omniview that draw this plugin still call themselves 0.35.2, and would refuse
-# it if it named 0.37.0. Set it once Omniview 0.37 is released.
 capabilities:
   - resource
   - ui

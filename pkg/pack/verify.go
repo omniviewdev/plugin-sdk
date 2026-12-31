@@ -158,6 +158,7 @@ func checkData(found contents) (config.PluginMeta, bool, []contract.Finding, err
 		findings = append(findings,
 			contract.ManifestFindings([]contract.ManifestProblem{contract.ManifestProblemOf(invalid)})...)
 	}
+	findings = append(findings, c.warnings...)
 	findings = append(findings, unportable(found)...)
 	return meta, true, append(findings, forbidden(found, c, meta)...), nil
 }

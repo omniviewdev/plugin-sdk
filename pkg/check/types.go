@@ -89,7 +89,8 @@ type Check struct {
 	Controls []Control `json:"controls,omitempty" yaml:"controls,omitempty"`
 	// Skill is the key of a skill that an agent may load to work on a finding of the check.
 	Skill string `json:"skill,omitempty" yaml:"skill,omitempty"`
-	// Docs is the path of a Markdown file in the pack that explains the check.
+	// Docs is the Markdown file that explains the check. It is a path from the plugin's folder, the one that holds
+	// plugin.yaml, and not from the file of the check pack.
 	Docs string `json:"docs,omitempty" yaml:"docs,omitempty"`
 	// Tests names the fixtures that prove what the check does.
 	Tests *Tests `json:"tests,omitempty" yaml:"tests,omitempty"`

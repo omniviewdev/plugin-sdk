@@ -427,10 +427,7 @@ func withMinVersion(manifest []byte, pin string) []byte {
 	if !semver.IsValid(v) || semver.Prerelease(v) != "" || semver.Compare(v, firstStableHost) < 0 {
 		return manifest
 	}
-	kept := slices.DeleteFunc(bytes.SplitAfter(manifest, []byte("\n")), func(line []byte) bool {
-		return bytes.HasPrefix(line, []byte("#"))
-	})
-	return append(bytes.Join(kept, nil), "min_ide_version: "+pin+"\n"...)
+	return append(manifest, "min_ide_version: "+pin+"\n"...)
 }
 
 // keptFiles may be in the folder of --dir: what a fresh repository holds. systemFiles are those that a desktop leaves

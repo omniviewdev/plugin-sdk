@@ -121,7 +121,7 @@ Identity and access are separate:
 | `EnvironmentIdentity` | `Scheme`, `ID`, `Strength`, optional `Exclusive`; a list is declared per `ResourceType` | Authority, permission, or a profile or endpoint name |
 | `DurableReference` | `Environment` fingerprints, `DurableAddress` (`Provider`, `Type`, `Scope`, `ID`); optional `Incarnation` | An authorization identity |
 
-`NativeAuthorityHint` is metadata only. Equal hints do not grant authority or establish sharing.
+`NativeAuthorityHint` is metadata only. Equal hints do not grant authority or establish sharing. Its `ID` outlives the process of the plugin: a host takes another ID of the same `Scheme` on a connection for another system and may ask the person before anything goes on. Leave the hint out where nothing native says an ID.
 
 `AddressKey(address)` encodes a `ResourceAddress` as one canonical string tagged `AddressKeyVersion` (`omniview.address.v1`): a JSON array of the version, `Provider`, `Authority`, `Type`, the scope as `[dimension, value]` pairs ordered by dimension, and `ID`, written without HTML escaping or a trailing newline. It fails for an address `ValidateAddress` refuses. The key includes the host-issued `Authority`, so it is the key for authorization and for identity inside a host window: it changes when the host retires an authority, and one object reached through two authorities has two keys. [`DurableAddress.Key`](#durable-identity) leaves the authority out and is the one that holds across connections. The incarnation is part of neither key. Equal keys never grant access and never permit sharing a body, cache or projection between routes.
 
@@ -556,6 +556,68 @@ A plugin on an SDK from before the field refuses an unknown `patch` on the wire 
 Every bound is held on the raw bytes before the generated decoder builds a list, a path or a value of it: the count of changes, the segments and bytes of a path and the bytes of the patch. The `Client` announces `mutationPatch` on every call. A plugin states the trait and sends `Capability.Patch` only to a host that announced it. A request or a catalog that uses none of it keeps its bytes. `WireVersion` is unchanged.
 
 A host that offers a field edit calls `Client.MutatePatch` only for a plugin that states the trait and a capability that declares it, and otherwise offers whole-object edits only. It never falls back from a patch to a whole object by itself.
+
+### Creates that are followed
+
+A create can get its name from the backend, take minutes, or lose its answer. `Registration.Create` serves all three. A host saves which run it begins, sends it once, and never sends it again. Later it asks `Registration.ObserveRun` what became of it, also after a restart of the host or of the plugin.
+
+| Member | Meaning |
+| --- | --- |
+| `Registration.Create` | Makes one object and answers a `RunReport`. The type's creates no longer go to `Mutate`. The handler does not end with the call that brought it; its limit is ten minutes. |
+| `Registration.CreateFacts` | What a person must know before the create. `NewController` refuses a `Create` that leaves a fact unsaid. Where `ResolveRegistration` brings it, only that type loses its create, and the SDK logs why. |
+| `Registration.ObserveRun` | Reads how a run stands. It changes nothing and is called again and again. It needs `Lifecycle.Reached`. |
+| `Lifecycle.Reached` | Which account or cluster the client really reaches. The SDK compares it with what the person saw, before each `Create` and each look. |
+| `ResourceType.Writes` | What a catalog says of a create. A `Controller` fills it. A host reads it with `DeclaredCreate`. |
+| `FeatureWrites` (`writes`) | The plugin serves the call and `ObserveRun`; the host sends them and reads `ResourceType.Writes` and `ConnectionStatus.Place`. |
+
+**The four facts.**
+
+| Fact | Words |
+| --- | --- |
+| `Naming` | `NamedByPerson`, `NamedByBackend`, `NamedByEither` |
+| `Overwrites` | `Yes` if it can replace an object that exists |
+| `AnswersOnce` | `Yes` if the backend tells a value that can never be read again |
+| `Effects` | Objects that it makes, changes, keeps or removes beside the one that was asked for, each with an `ID`, a `Label` and whether it costs. `NoEffects()` says none; nil is unsaid |
+
+**What a handler answers.**
+
+| Answer | When |
+| --- | --- |
+| `Stored(record)` | It is done, and this is the object. |
+| `Going(handle, status)` | The backend goes on. The `Handle` (at most 16 KiB) finds the work again. It is a secret, and it does not print itself. |
+| `Finished(RunEnd{…})` | Any other end, such as a failure that left something behind. |
+| `Refuse(code, message)` as the error | **Proof that nothing was changed and nothing will be.** A client that repeats requests by itself must not use it after a second attempt. |
+| Any other error | Nobody knows. The person reads that, and the host looks again. |
+
+```go
+resourcev2.Registration[client]{
+	Type: "snapshot",
+	Create: func(ctx context.Context, c *client, in resourcev2.WriteRequest) (resourcev2.RunReport, error) {
+		id, err := c.begin(ctx, in.Input, map[string]string{resourcev2.RunMark: in.RunID})
+		if isInvalid(err) {
+			return resourcev2.RunReport{}, resourcev2.Refuse("INVALID_REQUEST", "The backend does not take this size.")
+		}
+		if err != nil {
+			return resourcev2.RunReport{}, err // Nobody knows if it was made.
+		}
+		return resourcev2.Going(resourcev2.Handle{Format: 1, Data: []byte(id)}, resourcev2.RunStatus{}), nil
+	},
+	CreateFacts: resourcev2.CreateFacts{
+		Naming: resourcev2.NamedByBackend, Overwrites: resourcev2.No, AnswersOnce: resourcev2.No, Effects: resourcev2.NoEffects(),
+	},
+	ObserveRun: lookAtSnapshot,
+}
+```
+
+**Mark what you make.** Put `RunMark` with `WriteHead.RunID` on the object as a label or a tag, or `RunMarkPlain` with `PlainRunMark` where a slash is not allowed. If the answer is lost, `ObserveRun` gets an empty `Handle` and finds the object by this mark; `IsRunMark` compares it. **An equal name is no proof, and neither is an object that is not there.** Answer `CannotTell(seen…)` then. Marks can appear late, so do not end a run because the first look found none.
+
+**`Reached`** asks the target with the credentials that the next request will use, and answers 1 to 128 visible ASCII characters: the same for the same account, and different for another. Never read it from a configuration file, never answer a secret or a URL, and never change its form in a later version: open runs would then read "another account". A backend without accounts answers an ID that the server gives of itself, or else host and port. It has five seconds.
+
+**An error of `ObserveRun` pauses the watch** and says nothing of the run: not signed in, no permission and no contact are no end. An end that leaves something open, such as declared effects without `Complete`, is looked at again. `RunEnd.Joined` adds what a later look found: it fills in what was not known and takes nothing back. A host uses it for the end that it saved.
+
+**The same run ID twice** gets the first answer. The SDK keeps it for at least an hour, and the records in it up to 64 MiB in all. A report has at most 1,000 objects; the rest is counted in `More`.
+
+**Old and new.** `writes` is sent only to a host that announced it. An older host reaches `Create` through its `mutate` call, but not where it could not tell a person what happens. It is refused, with proof, where the backend names the object (`NamedByBackend`), where a value is shown once (`AnswersOnce`), where an object can be replaced (`Overwrites`), and where a side effect costs, changes or removes something. A catalog for a borrowed connection never carries `writes`. `contract.ResourceWire` is unchanged.
 
 ## Request and result lookup
 

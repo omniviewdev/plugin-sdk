@@ -304,6 +304,9 @@ type ResourceType struct {
 	// format character and no space at either end. Empty says nothing: a host then words the count by its own rule. A
 	// plugin sends it only to a host that announced FeatureTypePlural.
 	Plural string `broken:"dropped" budget:"free-when-absent" json:"plural,omitempty"`
+	// Writes is what a create says before anybody presses. The SDK fills it in from the registration. A plugin sends
+	// it only to a host that announced FeatureWrites.
+	Writes []WriteDeclaration `budget:"free-when-absent" json:"writes,omitempty"`
 	// ShortNames are the names a person types for the type, such as "po" for pods: at most 8, each
 	// 1 to 16 lowercase letters or digits, none twice. A search matches them as it matches the display
 	// name. A plugin sends them only to a host that announced FeatureSearchMetadata.
@@ -336,7 +339,10 @@ type CatalogRequest struct {
 // NativeAuthorityHint is nonauthoritative provider metadata. Only the host may
 // issue AuthorityID or decide sharing. Equal hints never establish permission.
 type NativeAuthorityHint struct {
-	Scheme     string `json:"scheme"`
+	Scheme string `json:"scheme"`
+	// ID names the native system, such as a cluster by an ID that it keeps itself. It is the same in the next process
+	// of the plugin and changes only with the system: a host compares it, and takes another ID of the same Scheme on a
+	// connection for another system. Leave the hint out where nothing native says one; never make one up for a process.
 	ID         string `json:"id"`
 	Continuity string `json:"continuity"`
 }

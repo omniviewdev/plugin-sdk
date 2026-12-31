@@ -29,6 +29,14 @@ func identifiedConnections(t *testing.T) *resourcev2.Controller[string] {
 // connectionsThatCreate is identifiedConnections, each client of which is made once create returns.
 func connectionsThatCreate(t *testing.T, create func(context.Context) error) *resourcev2.Controller[string] {
 	t.Helper()
+	return connectionsThatCreateAndCheck(t, create, func(context.Context) error { return nil })
+}
+
+// connectionsThatCreateAndCheck is connectionsThatCreate, whose checks answer what check does.
+func connectionsThatCreateAndCheck(
+	t *testing.T, create, check func(context.Context) error,
+) *resourcev2.Controller[string] {
+	t.Helper()
 	controller, err := resourcev2.NewController(resourcev2.Config[string]{
 		Catalog: func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 			return resourcev2.Catalog{}, nil
@@ -42,11 +50,11 @@ func connectionsThatCreate(t *testing.T, create func(context.Context) error) *re
 				return &client, create(ctx)
 			},
 			DestroyClient: func(context.Context, *string) error { return nil },
-			CheckConnection: func(_ context.Context, c types.Connection, _ *string) (types.ConnectionStatus, error) {
+			CheckConnection: func(ctx context.Context, c types.Connection, _ *string) (types.ConnectionStatus, error) {
 				// The controller keeps the clients, so what a provider says of one is not what is told.
 				return types.ConnectionStatus{
 					Connection: &c, Status: types.ConnectionStatusUnauthorized, ClientID: "of-the-provider",
-				}, nil
+				}, check(ctx)
 			},
 		},
 	})

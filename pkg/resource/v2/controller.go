@@ -66,6 +66,7 @@ type Controller[ClientT any] struct {
 	// failedStarts retains only safe lifecycle outcome, never clients or errors.
 	// Entries are bounded by configured IDs and survive failed-client cleanup.
 	failedStarts map[string]bool
+	runs         runMemory
 	closeOnce    sync.Once
 	closeErr     error
 	catalogNonce [32]byte
@@ -93,6 +94,13 @@ type clientSlot[T any] struct {
 	// id is types.ConnectionStatus.ClientID: random, so that no client of this process or of another has it.
 	id          string
 	credentials func(context.Context, time.Time) context.Context
+	// accepted is the answer of a person that the start of this client carried (AcceptedTarget), empty without one.
+	accepted string
+	// replaces is the client that this one takes the place of, while that one still ends. Nothing is lent meanwhile.
+	// startSlotLocked sets it, and startClient ends it and clears it.
+	replaces *clientSlot[T]
+	// retireErr is what the teardown of replaces failed with, for who stopped this one meanwhile. It is set before ready.
+	retireErr error
 }
 
 // credentialHook embeds a private slot; only the module-internal credential
@@ -188,6 +196,14 @@ func NewController[T any](cfg Config[T]) (*Controller[T], error) {
 				return nil, err
 			}
 		}
+		if err := validateWrites(r, cfg.reaches()); err != nil {
+			return nil, err
+		}
+		for _, other := range cfg.Registrations {
+			if err := effectsMeet(r, other); err != nil {
+				return nil, err
+			}
+		}
 		if err := validateAuthoredActionCatalog(r.Actions, sdkaction.ScopeType); err != nil {
 			return nil, err
 		}
@@ -259,7 +275,8 @@ func (c *Controller[T]) classify(r *Registration[T], err error) (out error) {
 			out = actionoutcome.Preserve(err, NewError("INTERNAL", "Provider error classifier panicked."))
 		}
 	}()
-	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+	// What was found keeps its sentence (see ErrorCode).
+	if FoundTarget(err) == "" && (errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)) {
 		return &ResourceOperationError{Code: ErrorCode(err), Err: err}
 	}
 	var typed *ResourceOperationError
@@ -328,6 +345,9 @@ func (c *Controller[T]) Features(ctx context.Context) (FeatureSet, error) {
 		return FeatureSet{}, NewError("CANCELLED", "Provider is closed.")
 	}
 	features := FeatureSet{Traits: []Feature{}}
+	if c.cfg.ResolveRegistration != nil { // It may install a Create. The catalog says for which types.
+		features.Traits = append(features.Traits, FeatureWrites)
+	}
 	if c.cfg.Lifecycle != nil {
 		features.Traits = append(
 			features.Traits,
@@ -352,6 +372,9 @@ func (c *Controller[T]) Features(ctx context.Context) (FeatureSet, error) {
 	patches := mutates
 	pins := c.cfg.DynamicActionRevision
 	for _, registration := range c.cfg.Registrations {
+		if registration.Create != nil && !features.Has(FeatureWrites) {
+			features.Traits = append(features.Traits, FeatureWrites)
+		}
 		actionCatalog = actionCatalog || len(registration.Actions) != 0
 		streamingActions = streamingActions || registration.StreamAction != nil
 		actionAccess = actionAccess || registration.ActionAccess != nil

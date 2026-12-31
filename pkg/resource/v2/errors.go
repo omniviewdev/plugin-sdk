@@ -7,8 +7,9 @@ import (
 )
 
 const (
-	errorCodeInternal    = "INTERNAL"
-	errorCodeUnsupported = "UNSUPPORTED"
+	errorCodeInternal      = "INTERNAL"
+	errorCodeUnsupported   = "UNSUPPORTED"
+	errorCodeResetRequired = "RESET_REQUIRED"
 )
 
 // ResourceOperationError preserves provider classification across the resource
@@ -83,6 +84,7 @@ func NewError(code, detail string) error { return &ResourceOperationError{Code: 
 
 // ErrorCode finds a reviewed classification through wrapping.
 // It maps cancellation and deadlines explicitly, nil to empty, and unknown errors to INTERNAL.
+// What a start or a check found (NewReplaced) is RESET_REQUIRED, whatever cancellation or deadline is joined to it.
 func ErrorCode(err error) string {
 	if err == nil {
 		return ""
@@ -93,6 +95,10 @@ func ErrorCode(err error) string {
 		case "GRANT_DENIED", "CONNECTION_NOT_STARTED", "OWNER_UNAVAILABLE", "DELEGATION_NOT_ACTIVE":
 			return classified.Code
 		}
+	}
+	// A host from before the name knows RESET_REQUIRED, and TIMEOUT would hide the move from one that reads it.
+	if FoundTarget(err) != "" {
+		return errorCodeResetRequired
 	}
 	if errors.Is(err, context.Canceled) {
 		return "CANCELLED"

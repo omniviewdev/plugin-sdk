@@ -33,7 +33,7 @@ The id is the one argument: two to 63 lower-case letters, digits and hyphens. It
 
 A folder that exists is refused. With `--dir` it may exist when it holds nothing but `.git`, `README.md`, `LICENSE` and `.gitignore`, such as a fresh repository; those are kept. `.DS_Store`, `Thumbs.db` and `desktop.ini` do not count. A run that cannot write the plugin takes back what it made. If the install fails the files stay, the status is 5 and the message names the command to run; `--no-install` leaves it out.
 
-No `LICENSE`, repository or website is written: they are yours to choose before you publish. No `min_ide_version` is written while the template's packages are a nightly; see [below](#say-which-omniview-the-plugin-needs).
+No `LICENSE`, repository or website is written: they are yours to choose before you publish. `min_ide_version` is the version of the template's `@omniviewdev/runtime`; see [below](#say-which-omniview-the-plugin-needs).
 
 ## Check a plugin
 
@@ -110,7 +110,7 @@ GOOS=linux GOARCH=amd64 go build -o build/linux_amd64/plugin ./pkg   # one folde
 ov plugin pack --binaries build --version 1.2.3
 ```
 
-It writes `dist/<id>-<os>_<arch>.tar.gz` for each binary, or `dist/<id>.tar.gz` for a plugin with no backend, and never replaces a file. Each archive holds `plugin.yaml`, `contract.json`, the README and licence files, the files that the manifest declares, the files that the UI build listed and the binary. A file that nothing declares is not packed, and a link is refused. The same inputs give the same bytes with the same Go version.
+It writes `dist/<id>-<os>_<arch>.tar.gz` for each binary, or `dist/<id>.tar.gz` for a plugin with no backend, and never replaces a file. Each archive holds `plugin.yaml`, `contract.json`, the README and licence files, the files that the manifest declares, the `docs` and `steps` files that its check packs name (paths from the folder of `plugin.yaml`, at most 64 KiB each), the files that the UI build listed and the binary. A file that nothing declares is not packed, and a link is refused. The same inputs give the same bytes with the same Go version.
 
 `contract.json` says which surfaces and items the plugin uses. `pack` computes it: from the binary of your system, run in describe mode, from the manifest, and from `ui-facts.json`. One binary for your system is therefore needed beside any other, built from the same SDK module and Go version as they are.
 
@@ -180,7 +180,9 @@ An archive may be 1 GiB, compressed and not, and hold 16,384 entries of regular 
 
 ## Check a view
 
-A view file is the Overview of one type of object, written as data in YAML: no code, no Node, no backend. `ov view check` says whether a file holds to the format, and what a sample object has at each of its paths. A plugin [names its view files in `plugin.yaml`](capabilities.md#the-views-capability). Omniview 0.37 will be the first release that reads view files, and it is not out yet: write `min_ide_version: 0.37.0`.
+A view file is the Overview of one type of object, written as data in YAML: no code, no Node, no backend. `ov view check` says whether a file holds to the format, and what a sample object has at each of its paths. A plugin [names its view files in `plugin.yaml`](capabilities.md#the-views-capability). Omniview 0.37 is the first release that reads view files: `min_ide_version` must be `0.37.0` or higher (keep a higher one that the plugin has already).
+
+**In TypeScript.** A plugin with a `ui/` may write a view as `ui/src/views/<name>.view.ts`, whose default export is `defineView({type, sections})` from `@omniviewdev/runtime/ui/extensions/v2`, with the members of the YAML by the same names. The build (`omniviewBundleV1()`) writes `views/<name>.yaml` from it: that file is what `ov` and Omniview read, so commit it, and name it under `views.files` as any view. The module is read as data and none of it runs. With `CI` or `OMNIVIEW_VIEWS=check` set, as under `ov plugin check`, the build writes no view file and fails where one is behind its source.
 
 **A file of a later version.** A later Omniview may add kinds, members, cells, units and roles. Where a section has a word that this Omniview does not know, it leaves out that section alone, says so on the plugin's page and draws the rest. The conditions and the identity are never left out, and an unknown member of the view itself, or one that would leave no section, means that Omniview draws its own Overview. To you each of these is an error of `ov view check` and `ov plugin check`: write only what the `ov` you have knows.
 

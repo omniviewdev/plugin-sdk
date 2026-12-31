@@ -37,7 +37,8 @@ func (x *checker) fix(where string, f *Fix, seen map[string]struct{}) {
 		x.manualFix(where, f)
 	}
 	if f.Steps != "" {
-		x.path(where+".steps", f.Steps, ".md", "the steps of a fix are a path of a Markdown file in the pack, ending in .md")
+		x.path(where+".steps", f.Steps, ".md",
+			"the steps of a fix are a path of a Markdown file in the plugin's folder, ending in .md")
 	}
 }
 
@@ -258,7 +259,8 @@ func (x *checker) docs() {
 		x.fail("skill", "the key of a skill is "+sentenceNameForm+", at most 128 bytes")
 	}
 	if x.c.Docs != "" {
-		x.path("docs", x.c.Docs, ".md", "the docs of a check are a path of a Markdown file in the pack, ending in .md")
+		x.path("docs", x.c.Docs, ".md",
+			"the docs of a check are a path of a Markdown file in the plugin's folder, ending in .md")
 	}
 }
 

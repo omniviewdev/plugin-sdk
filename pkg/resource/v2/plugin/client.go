@@ -34,6 +34,8 @@ func NewClient(c grpc.ClientConnInterface) *Client { return &Client{conn: c} }
 //   - FeatureActionFormHints: a form shows the defaults that a run fills in, and pins them as they are written.
 //   - FeatureActionPlan: it asks for the plan of an action that accepts chosen objects, shows it and writes it.
 //   - FeatureConnectionTarget: it does not go on by itself with a connection whose Target changed.
+//   - FeatureConnectionAccepted: it holds a connection that answered NewReplaced until a person has answered, and gives
+//     the name in the answer to the start that follows.
 //   - FeatureConnectionUnpromptedSignIn: it starts by itself only after a sign-in was proven good, compares the value
 //     among the connections of one plugin, and neither shows nor records it.
 //
@@ -105,7 +107,7 @@ func (c *Client) call(
 	ctx context.Context, r *resourcepb.Request, opts ...grpc.CallOption,
 ) (*resourcepb.Response, error) {
 	finiteOrCatalog := r.GetCatalogRequest() != nil || r.GetGet() != nil || r.GetEnumerate() != nil ||
-		r.GetNativeQuery() != nil || r.GetMutate() != nil
+		r.GetNativeQuery() != nil || r.GetMutate() != nil || r.GetWrite() != nil
 	if finiteOrCatalog && c.featureMode.Load() == 0 {
 		if _, err := c.negotiateFeatures(ctx); err != nil {
 			return nil, unsent(err)

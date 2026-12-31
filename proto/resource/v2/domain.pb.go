@@ -1469,7 +1469,9 @@ type ResourceType struct {
 	DeletesContents bool `protobuf:"varint,23,opt,name=deletes_contents,json=deletesContents,proto3" json:"deletes_contents,omitempty"`
 	// What more than one of the type is called, such as "Network Policies". Sent only on calls that announce the
 	// typePlural feature, so a receiver that predates the field never sees it.
-	Plural        string `protobuf:"bytes,24,opt,name=plural,proto3" json:"plural,omitempty"`
+	Plural string `protobuf:"bytes,24,opt,name=plural,proto3" json:"plural,omitempty"`
+	// What a write of the type says before anybody presses. Sent only on calls that announce "writes".
+	Writes        []*WriteDeclaration `protobuf:"bytes,25,rep,name=writes,proto3" json:"writes,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1670,6 +1672,13 @@ func (x *ResourceType) GetPlural() string {
 		return x.Plural
 	}
 	return ""
+}
+
+func (x *ResourceType) GetWrites() []*WriteDeclaration {
+	if x != nil {
+		return x.Writes
+	}
+	return nil
 }
 
 // FieldPath names one place in the body of a record by its plain keys, from the
@@ -4610,6 +4619,7 @@ type Request struct {
 	//	*Request_Action
 	//	*Request_Connection
 	//	*Request_Features
+	//	*Request_Write
 	Operation     isRequest_Operation `protobuf_oneof:"operation"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -4731,6 +4741,15 @@ func (x *Request) GetFeatures() *FeatureRequest {
 	return nil
 }
 
+func (x *Request) GetWrite() *WriteInput {
+	if x != nil {
+		if x, ok := x.Operation.(*Request_Write); ok {
+			return x.Write
+		}
+	}
+	return nil
+}
+
 type isRequest_Operation interface {
 	isRequest_Operation()
 }
@@ -4767,6 +4786,11 @@ type Request_Features struct {
 	Features *FeatureRequest `protobuf:"bytes,9,opt,name=features,proto3,oneof"`
 }
 
+type Request_Write struct {
+	// write begins one write. A host sends it only to a plugin that stated "writes", and once.
+	Write *WriteInput `protobuf:"bytes,11,opt,name=write,proto3,oneof"`
+}
+
 func (*Request_CatalogRequest) isRequest_Operation() {}
 
 func (*Request_Get) isRequest_Operation() {}
@@ -4783,10 +4807,15 @@ func (*Request_Connection) isRequest_Operation() {}
 
 func (*Request_Features) isRequest_Operation() {}
 
+func (*Request_Write) isRequest_Operation() {}
+
 type ConnectionInput struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Operation     string                 `protobuf:"bytes,1,opt,name=operation,proto3" json:"operation,omitempty"`
-	Id            string                 `protobuf:"bytes,2,opt,name=id,proto3" json:"id,omitempty"`
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	Operation string                 `protobuf:"bytes,1,opt,name=operation,proto3" json:"operation,omitempty"`
+	Id        string                 `protobuf:"bytes,2,opt,name=id,proto3" json:"id,omitempty"`
+	// accepted is, on a start, the name of the system that a person has answered for (FeatureConnectionAccepted). A host
+	// sends it only to a plugin that states the trait.
+	Accepted      string `protobuf:"bytes,3,opt,name=accepted,proto3" json:"accepted,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -4831,6 +4860,13 @@ func (x *ConnectionInput) GetOperation() string {
 func (x *ConnectionInput) GetId() string {
 	if x != nil {
 		return x.Id
+	}
+	return ""
+}
+
+func (x *ConnectionInput) GetAccepted() string {
+	if x != nil {
+		return x.Accepted
 	}
 	return ""
 }
@@ -4901,6 +4937,7 @@ type Response struct {
 	//	*Response_Features
 	//	*Response_PreviewJson
 	//	*Response_Plan
+	//	*Response_Run
 	Result        isResponse_Result `protobuf_oneof:"result"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -5022,6 +5059,15 @@ func (x *Response) GetPlan() *ActionPlan {
 	return nil
 }
 
+func (x *Response) GetRun() *RunAnswer {
+	if x != nil {
+		if x, ok := x.Result.(*Response_Run); ok {
+			return x.Run
+		}
+	}
+	return nil
+}
+
 type isResponse_Result interface {
 	isResponse_Result()
 }
@@ -5061,6 +5107,11 @@ type Response_Plan struct {
 	Plan *ActionPlan `protobuf:"bytes,9,opt,name=plan,proto3,oneof"`
 }
 
+type Response_Run struct {
+	// run answers write. It is a report or a refusal, and never a pause.
+	Run *RunAnswer `protobuf:"bytes,10,opt,name=run,proto3,oneof"`
+}
+
 func (*Response_Catalog) isResponse_Result() {}
 
 func (*Response_Record) isResponse_Result() {}
@@ -5076,6 +5127,654 @@ func (*Response_Features) isResponse_Result() {}
 func (*Response_PreviewJson) isResponse_Result() {}
 
 func (*Response_Plan) isResponse_Result() {}
+
+func (*Response_Run) isResponse_Result() {}
+
+// WriteDeclaration is what one verb says before anybody presses. consent_json is read strictly: a member or a word that
+// a host does not know takes the verb away from that host, and never the catalog. hints_json is read leniently.
+type WriteDeclaration struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Verb          string                 `protobuf:"bytes,1,opt,name=verb,proto3" json:"verb,omitempty"`
+	ConsentJson   []byte                 `protobuf:"bytes,2,opt,name=consent_json,json=consentJson,proto3" json:"consent_json,omitempty"`
+	HintsJson     []byte                 `protobuf:"bytes,3,opt,name=hints_json,json=hintsJson,proto3" json:"hints_json,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *WriteDeclaration) Reset() {
+	*x = WriteDeclaration{}
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[68]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WriteDeclaration) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WriteDeclaration) ProtoMessage() {}
+
+func (x *WriteDeclaration) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[68]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use WriteDeclaration.ProtoReflect.Descriptor instead.
+func (*WriteDeclaration) Descriptor() ([]byte, []int) {
+	return file_proto_resource_v2_domain_proto_rawDescGZIP(), []int{68}
+}
+
+func (x *WriteDeclaration) GetVerb() string {
+	if x != nil {
+		return x.Verb
+	}
+	return ""
+}
+
+func (x *WriteDeclaration) GetConsentJson() []byte {
+	if x != nil {
+		return x.ConsentJson
+	}
+	return nil
+}
+
+func (x *WriteDeclaration) GetHintsJson() []byte {
+	if x != nil {
+		return x.HintsJson
+	}
+	return nil
+}
+
+// WriteHead is what was asked, without the body. The host saves it before the send and every later call carries it.
+// Planned and not used: action = 7, reference = 8, revision = 9, options = 10, from = 11, accept = 12, prepared = 13,
+// previous = 14, objects = 16. A host sends a new member only when it is used, and an older plugin then refuses the write
+// before its handler.
+type WriteHead struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Route *AccessRoute           `protobuf:"bytes,1,opt,name=route,proto3" json:"route,omitempty"`
+	// 26 of [A-Z2-7]. Made by the host and never used again.
+	RunId  string            `protobuf:"bytes,2,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
+	Verb   string            `protobuf:"bytes,3,opt,name=verb,proto3" json:"verb,omitempty"`
+	Target *TypeActionTarget `protobuf:"bytes,4,opt,name=target,proto3" json:"target,omitempty"`
+	// What the person called the object. Empty when the backend names it.
+	Name string `protobuf:"bytes,5,opt,name=name,proto3" json:"name,omitempty"`
+	// ConnectionStatus.place as the question showed it. Empty when the plugin has no hook for it.
+	Place         string `protobuf:"bytes,6,opt,name=place,proto3" json:"place,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *WriteHead) Reset() {
+	*x = WriteHead{}
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[69]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WriteHead) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WriteHead) ProtoMessage() {}
+
+func (x *WriteHead) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[69]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use WriteHead.ProtoReflect.Descriptor instead.
+func (*WriteHead) Descriptor() ([]byte, []int) {
+	return file_proto_resource_v2_domain_proto_rawDescGZIP(), []int{69}
+}
+
+func (x *WriteHead) GetRoute() *AccessRoute {
+	if x != nil {
+		return x.Route
+	}
+	return nil
+}
+
+func (x *WriteHead) GetRunId() string {
+	if x != nil {
+		return x.RunId
+	}
+	return ""
+}
+
+func (x *WriteHead) GetVerb() string {
+	if x != nil {
+		return x.Verb
+	}
+	return ""
+}
+
+func (x *WriteHead) GetTarget() *TypeActionTarget {
+	if x != nil {
+		return x.Target
+	}
+	return nil
+}
+
+func (x *WriteHead) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *WriteHead) GetPlace() string {
+	if x != nil {
+		return x.Place
+	}
+	return ""
+}
+
+type WriteInput struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Head          *WriteHead             `protobuf:"bytes,1,opt,name=head,proto3" json:"head,omitempty"`
+	Input         *Value                 `protobuf:"bytes,2,opt,name=input,proto3" json:"input,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *WriteInput) Reset() {
+	*x = WriteInput{}
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[70]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WriteInput) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WriteInput) ProtoMessage() {}
+
+func (x *WriteInput) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[70]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use WriteInput.ProtoReflect.Descriptor instead.
+func (*WriteInput) Descriptor() ([]byte, []int) {
+	return file_proto_resource_v2_domain_proto_rawDescGZIP(), []int{70}
+}
+
+func (x *WriteInput) GetHead() *WriteHead {
+	if x != nil {
+		return x.Head
+	}
+	return nil
+}
+
+func (x *WriteInput) GetInput() *Value {
+	if x != nil {
+		return x.Input
+	}
+	return nil
+}
+
+// RunHandle finds work again. It is a secret. No field here may be called "version": the admission reads that name as
+// the version of the wire.
+type RunHandle struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Format        uint32                 `protobuf:"varint,1,opt,name=format,proto3" json:"format,omitempty"`
+	Data          []byte                 `protobuf:"bytes,2,opt,name=data,proto3" json:"data,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RunHandle) Reset() {
+	*x = RunHandle{}
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[71]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RunHandle) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RunHandle) ProtoMessage() {}
+
+func (x *RunHandle) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[71]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RunHandle.ProtoReflect.Descriptor instead.
+func (*RunHandle) Descriptor() ([]byte, []int) {
+	return file_proto_resource_v2_domain_proto_rawDescGZIP(), []int{71}
+}
+
+func (x *RunHandle) GetFormat() uint32 {
+	if x != nil {
+		return x.Format
+	}
+	return 0
+}
+
+func (x *RunHandle) GetData() []byte {
+	if x != nil {
+		return x.Data
+	}
+	return nil
+}
+
+// ObserveRunRequest names a run to a plugin that may never have heard of it.
+type ObserveRunRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Head          *WriteHead             `protobuf:"bytes,1,opt,name=head,proto3" json:"head,omitempty"`
+	Handle        *RunHandle             `protobuf:"bytes,2,opt,name=handle,proto3" json:"handle,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ObserveRunRequest) Reset() {
+	*x = ObserveRunRequest{}
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[72]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ObserveRunRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ObserveRunRequest) ProtoMessage() {}
+
+func (x *ObserveRunRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[72]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ObserveRunRequest.ProtoReflect.Descriptor instead.
+func (*ObserveRunRequest) Descriptor() ([]byte, []int) {
+	return file_proto_resource_v2_domain_proto_rawDescGZIP(), []int{72}
+}
+
+func (x *ObserveRunRequest) GetHead() *WriteHead {
+	if x != nil {
+		return x.Head
+	}
+	return nil
+}
+
+func (x *ObserveRunRequest) GetHandle() *RunHandle {
+	if x != nil {
+		return x.Handle
+	}
+	return nil
+}
+
+// RunReport is a snapshot. The record is an encoded Record: one that cannot be read costs itself and not the report.
+type RunReport struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	ReportJson    []byte                 `protobuf:"bytes,1,opt,name=report_json,json=reportJson,proto3" json:"report_json,omitempty"`
+	Record        []byte                 `protobuf:"bytes,2,opt,name=record,proto3" json:"record,omitempty"`
+	Handle        *RunHandle             `protobuf:"bytes,3,opt,name=handle,proto3" json:"handle,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RunReport) Reset() {
+	*x = RunReport{}
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[73]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RunReport) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RunReport) ProtoMessage() {}
+
+func (x *RunReport) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[73]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RunReport.ProtoReflect.Descriptor instead.
+func (*RunReport) Descriptor() ([]byte, []int) {
+	return file_proto_resource_v2_domain_proto_rawDescGZIP(), []int{73}
+}
+
+func (x *RunReport) GetReportJson() []byte {
+	if x != nil {
+		return x.ReportJson
+	}
+	return nil
+}
+
+func (x *RunReport) GetRecord() []byte {
+	if x != nil {
+		return x.Record
+	}
+	return nil
+}
+
+func (x *RunReport) GetHandle() *RunHandle {
+	if x != nil {
+		return x.Handle
+	}
+	return nil
+}
+
+// RunRefusal is proof that nothing was changed and nothing will be.
+type RunRefusal struct {
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Code    string                 `protobuf:"bytes,1,opt,name=code,proto3" json:"code,omitempty"`
+	Message string                 `protobuf:"bytes,2,opt,name=message,proto3" json:"message,omitempty"`
+	Word    string                 `protobuf:"bytes,3,opt,name=word,proto3" json:"word,omitempty"`
+	Fields  []*FieldProblem        `protobuf:"bytes,4,rep,name=fields,proto3" json:"fields,omitempty"`
+	// The handler of the plugin was reached. False: nothing left the SDK.
+	Asked         bool `protobuf:"varint,5,opt,name=asked,proto3" json:"asked,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RunRefusal) Reset() {
+	*x = RunRefusal{}
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[74]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RunRefusal) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RunRefusal) ProtoMessage() {}
+
+func (x *RunRefusal) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[74]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RunRefusal.ProtoReflect.Descriptor instead.
+func (*RunRefusal) Descriptor() ([]byte, []int) {
+	return file_proto_resource_v2_domain_proto_rawDescGZIP(), []int{74}
+}
+
+func (x *RunRefusal) GetCode() string {
+	if x != nil {
+		return x.Code
+	}
+	return ""
+}
+
+func (x *RunRefusal) GetMessage() string {
+	if x != nil {
+		return x.Message
+	}
+	return ""
+}
+
+func (x *RunRefusal) GetWord() string {
+	if x != nil {
+		return x.Word
+	}
+	return ""
+}
+
+func (x *RunRefusal) GetFields() []*FieldProblem {
+	if x != nil {
+		return x.Fields
+	}
+	return nil
+}
+
+func (x *RunRefusal) GetAsked() bool {
+	if x != nil {
+		return x.Asked
+	}
+	return false
+}
+
+type FieldProblem struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Path          string                 `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
+	Message       string                 `protobuf:"bytes,2,opt,name=message,proto3" json:"message,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FieldProblem) Reset() {
+	*x = FieldProblem{}
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[75]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FieldProblem) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FieldProblem) ProtoMessage() {}
+
+func (x *FieldProblem) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[75]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FieldProblem.ProtoReflect.Descriptor instead.
+func (*FieldProblem) Descriptor() ([]byte, []int) {
+	return file_proto_resource_v2_domain_proto_rawDescGZIP(), []int{75}
+}
+
+func (x *FieldProblem) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+func (x *FieldProblem) GetMessage() string {
+	if x != nil {
+		return x.Message
+	}
+	return ""
+}
+
+type RunAnswer struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Types that are valid to be assigned to Answer:
+	//
+	//	*RunAnswer_Report
+	//	*RunAnswer_Refused
+	//	*RunAnswer_Paused
+	Answer        isRunAnswer_Answer `protobuf_oneof:"answer"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RunAnswer) Reset() {
+	*x = RunAnswer{}
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[76]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RunAnswer) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RunAnswer) ProtoMessage() {}
+
+func (x *RunAnswer) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[76]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RunAnswer.ProtoReflect.Descriptor instead.
+func (*RunAnswer) Descriptor() ([]byte, []int) {
+	return file_proto_resource_v2_domain_proto_rawDescGZIP(), []int{76}
+}
+
+func (x *RunAnswer) GetAnswer() isRunAnswer_Answer {
+	if x != nil {
+		return x.Answer
+	}
+	return nil
+}
+
+func (x *RunAnswer) GetReport() *RunReport {
+	if x != nil {
+		if x, ok := x.Answer.(*RunAnswer_Report); ok {
+			return x.Report
+		}
+	}
+	return nil
+}
+
+func (x *RunAnswer) GetRefused() *RunRefusal {
+	if x != nil {
+		if x, ok := x.Answer.(*RunAnswer_Refused); ok {
+			return x.Refused
+		}
+	}
+	return nil
+}
+
+func (x *RunAnswer) GetPaused() string {
+	if x != nil {
+		if x, ok := x.Answer.(*RunAnswer_Paused); ok {
+			return x.Paused
+		}
+	}
+	return ""
+}
+
+type isRunAnswer_Answer interface {
+	isRunAnswer_Answer()
+}
+
+type RunAnswer_Report struct {
+	Report *RunReport `protobuf:"bytes,1,opt,name=report,proto3,oneof"`
+}
+
+type RunAnswer_Refused struct {
+	Refused *RunRefusal `protobuf:"bytes,2,opt,name=refused,proto3,oneof"`
+}
+
+type RunAnswer_Paused struct {
+	// Why nobody could look at this run now. It says nothing of the run.
+	Paused string `protobuf:"bytes,3,opt,name=paused,proto3,oneof"`
+}
+
+func (*RunAnswer_Report) isRunAnswer_Answer() {}
+
+func (*RunAnswer_Refused) isRunAnswer_Answer() {}
+
+func (*RunAnswer_Paused) isRunAnswer_Answer() {}
+
+type ObserveRunResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Answer        *RunAnswer             `protobuf:"bytes,1,opt,name=answer,proto3" json:"answer,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ObserveRunResponse) Reset() {
+	*x = ObserveRunResponse{}
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[77]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ObserveRunResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ObserveRunResponse) ProtoMessage() {}
+
+func (x *ObserveRunResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_resource_v2_domain_proto_msgTypes[77]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ObserveRunResponse.ProtoReflect.Descriptor instead.
+func (*ObserveRunResponse) Descriptor() ([]byte, []int) {
+	return file_proto_resource_v2_domain_proto_rawDescGZIP(), []int{77}
+}
+
+func (x *ObserveRunResponse) GetAnswer() *RunAnswer {
+	if x != nil {
+		return x.Answer
+	}
+	return nil
+}
 
 var File_proto_resource_v2_domain_proto protoreflect.FileDescriptor
 
@@ -5182,7 +5881,7 @@ const file_proto_resource_v2_domain_proto_rawDesc = "" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x12\n" +
 	"\x04kind\x18\x02 \x01(\tR\x04kind\x12 \n" +
 	"\vdescription\x18\x03 \x01(\tR\vdescription\x12\x14\n" +
-	"\x05track\x18\x04 \x01(\tR\x05track\"\x82\n" +
+	"\x05track\x18\x04 \x01(\tR\x05track\"\xc2\n" +
 	"\n" +
 	"\fResourceType\x12\x12\n" +
 	"\x04type\x18\x01 \x01(\tR\x04type\x12!\n" +
@@ -5212,7 +5911,8 @@ const file_proto_resource_v2_domain_proto_rawDesc = "" +
 	"\fpresentation\x18\x15 \x01(\v2&.omniview.resource.v2.TypePresentationR\fpresentation\x12!\n" +
 	"\fagent_values\x18\x16 \x01(\tR\vagentValues\x12)\n" +
 	"\x10deletes_contents\x18\x17 \x01(\bR\x0fdeletesContents\x12\x16\n" +
-	"\x06plural\x18\x18 \x01(\tR\x06plural\"'\n" +
+	"\x06plural\x18\x18 \x01(\tR\x06plural\x12>\n" +
+	"\x06writes\x18\x19 \x03(\v2&.omniview.resource.v2.WriteDeclarationR\x06writes\"'\n" +
 	"\tFieldPath\x12\x1a\n" +
 	"\bsegments\x18\x01 \x03(\tR\bsegments\"\xfb\x04\n" +
 	"\x10TypePresentation\x12:\n" +
@@ -5438,7 +6138,7 @@ const file_proto_resource_v2_domain_proto_rawDesc = "" +
 	"\x0eFeatureRequest\"$\n" +
 	"\n" +
 	"FeatureSet\x12\x16\n" +
-	"\x06traits\x18\x01 \x03(\tR\x06traits\"\xe0\x04\n" +
+	"\x06traits\x18\x01 \x03(\tR\x06traits\"\x9a\x05\n" +
 	"\aRequest\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\rR\aversion\x12O\n" +
 	"\x0fcatalog_request\x18\n" +
@@ -5451,15 +6151,17 @@ const file_proto_resource_v2_domain_proto_rawDesc = "" +
 	"\n" +
 	"connection\x18\b \x01(\v2%.omniview.resource.v2.ConnectionInputH\x00R\n" +
 	"connection\x12B\n" +
-	"\bfeatures\x18\t \x01(\v2$.omniview.resource.v2.FeatureRequestH\x00R\bfeaturesB\v\n" +
-	"\toperationJ\x04\b\x02\x10\x03R\acatalog\"?\n" +
+	"\bfeatures\x18\t \x01(\v2$.omniview.resource.v2.FeatureRequestH\x00R\bfeatures\x128\n" +
+	"\x05write\x18\v \x01(\v2 .omniview.resource.v2.WriteInputH\x00R\x05writeB\v\n" +
+	"\toperationJ\x04\b\x02\x10\x03R\acatalog\"[\n" +
 	"\x0fConnectionInput\x12\x1c\n" +
 	"\toperation\x18\x01 \x01(\tR\toperation\x12\x0e\n" +
-	"\x02id\x18\x02 \x01(\tR\x02id\"\\\n" +
+	"\x02id\x18\x02 \x01(\tR\x02id\x12\x1a\n" +
+	"\baccepted\x18\x03 \x01(\tR\baccepted\"\\\n" +
 	"\x10ConnectionOutput\x12'\n" +
 	"\x0fconnection_json\x18\x01 \x01(\fR\x0econnectionJson\x12\x1f\n" +
 	"\vstatus_json\x18\x02 \x01(\fR\n" +
-	"statusJson\"\xf5\x03\n" +
+	"statusJson\"\xaa\x04\n" +
 	"\bResponse\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\rR\aversion\x129\n" +
 	"\acatalog\x18\x02 \x01(\v2\x1d.omniview.resource.v2.CatalogH\x00R\acatalog\x126\n" +
@@ -5471,8 +6173,54 @@ const file_proto_resource_v2_domain_proto_rawDesc = "" +
 	"connection\x12>\n" +
 	"\bfeatures\x18\a \x01(\v2 .omniview.resource.v2.FeatureSetH\x00R\bfeatures\x12#\n" +
 	"\fpreview_json\x18\b \x01(\fH\x00R\vpreviewJson\x126\n" +
-	"\x04plan\x18\t \x01(\v2 .omniview.resource.v2.ActionPlanH\x00R\x04planB\b\n" +
-	"\x06result2Y\n" +
+	"\x04plan\x18\t \x01(\v2 .omniview.resource.v2.ActionPlanH\x00R\x04plan\x123\n" +
+	"\x03run\x18\n" +
+	" \x01(\v2\x1f.omniview.resource.v2.RunAnswerH\x00R\x03runB\b\n" +
+	"\x06result\"h\n" +
+	"\x10WriteDeclaration\x12\x12\n" +
+	"\x04verb\x18\x01 \x01(\tR\x04verb\x12!\n" +
+	"\fconsent_json\x18\x02 \x01(\fR\vconsentJson\x12\x1d\n" +
+	"\n" +
+	"hints_json\x18\x03 \x01(\fR\thintsJson\"\xd9\x01\n" +
+	"\tWriteHead\x127\n" +
+	"\x05route\x18\x01 \x01(\v2!.omniview.resource.v2.AccessRouteR\x05route\x12\x15\n" +
+	"\x06run_id\x18\x02 \x01(\tR\x05runId\x12\x12\n" +
+	"\x04verb\x18\x03 \x01(\tR\x04verb\x12>\n" +
+	"\x06target\x18\x04 \x01(\v2&.omniview.resource.v2.TypeActionTargetR\x06target\x12\x12\n" +
+	"\x04name\x18\x05 \x01(\tR\x04name\x12\x14\n" +
+	"\x05place\x18\x06 \x01(\tR\x05place\"t\n" +
+	"\n" +
+	"WriteInput\x123\n" +
+	"\x04head\x18\x01 \x01(\v2\x1f.omniview.resource.v2.WriteHeadR\x04head\x121\n" +
+	"\x05input\x18\x02 \x01(\v2\x1b.omniview.resource.v2.ValueR\x05input\"7\n" +
+	"\tRunHandle\x12\x16\n" +
+	"\x06format\x18\x01 \x01(\rR\x06format\x12\x12\n" +
+	"\x04data\x18\x02 \x01(\fR\x04data\"\x81\x01\n" +
+	"\x11ObserveRunRequest\x123\n" +
+	"\x04head\x18\x01 \x01(\v2\x1f.omniview.resource.v2.WriteHeadR\x04head\x127\n" +
+	"\x06handle\x18\x02 \x01(\v2\x1f.omniview.resource.v2.RunHandleR\x06handle\"}\n" +
+	"\tRunReport\x12\x1f\n" +
+	"\vreport_json\x18\x01 \x01(\fR\n" +
+	"reportJson\x12\x16\n" +
+	"\x06record\x18\x02 \x01(\fR\x06record\x127\n" +
+	"\x06handle\x18\x03 \x01(\v2\x1f.omniview.resource.v2.RunHandleR\x06handle\"\xa0\x01\n" +
+	"\n" +
+	"RunRefusal\x12\x12\n" +
+	"\x04code\x18\x01 \x01(\tR\x04code\x12\x18\n" +
+	"\amessage\x18\x02 \x01(\tR\amessage\x12\x12\n" +
+	"\x04word\x18\x03 \x01(\tR\x04word\x12:\n" +
+	"\x06fields\x18\x04 \x03(\v2\".omniview.resource.v2.FieldProblemR\x06fields\x12\x14\n" +
+	"\x05asked\x18\x05 \x01(\bR\x05asked\"<\n" +
+	"\fFieldProblem\x12\x12\n" +
+	"\x04path\x18\x01 \x01(\tR\x04path\x12\x18\n" +
+	"\amessage\x18\x02 \x01(\tR\amessage\"\xa8\x01\n" +
+	"\tRunAnswer\x129\n" +
+	"\x06report\x18\x01 \x01(\v2\x1f.omniview.resource.v2.RunReportH\x00R\x06report\x12<\n" +
+	"\arefused\x18\x02 \x01(\v2 .omniview.resource.v2.RunRefusalH\x00R\arefused\x12\x18\n" +
+	"\x06paused\x18\x03 \x01(\tH\x00R\x06pausedB\b\n" +
+	"\x06answer\"M\n" +
+	"\x12ObserveRunResponse\x127\n" +
+	"\x06answer\x18\x01 \x01(\v2\x1f.omniview.resource.v2.RunAnswerR\x06answer2Y\n" +
 	"\x10ResourceProvider\x12E\n" +
 	"\x04Call\x12\x1d.omniview.resource.v2.Request\x1a\x1e.omniview.resource.v2.ResponseB@Z>github.com/omniviewdev/plugin-sdk/proto/resource/v2;resourcepbb\x06proto3"
 
@@ -5488,7 +6236,7 @@ func file_proto_resource_v2_domain_proto_rawDescGZIP() []byte {
 	return file_proto_resource_v2_domain_proto_rawDescData
 }
 
-var file_proto_resource_v2_domain_proto_msgTypes = make([]protoimpl.MessageInfo, 68)
+var file_proto_resource_v2_domain_proto_msgTypes = make([]protoimpl.MessageInfo, 78)
 var file_proto_resource_v2_domain_proto_goTypes = []any{
 	(*ScopeEntry)(nil),              // 0: omniview.resource.v2.ScopeEntry
 	(*ResourceAddress)(nil),         // 1: omniview.resource.v2.ResourceAddress
@@ -5558,6 +6306,16 @@ var file_proto_resource_v2_domain_proto_goTypes = []any{
 	(*ConnectionInput)(nil),         // 65: omniview.resource.v2.ConnectionInput
 	(*ConnectionOutput)(nil),        // 66: omniview.resource.v2.ConnectionOutput
 	(*Response)(nil),                // 67: omniview.resource.v2.Response
+	(*WriteDeclaration)(nil),        // 68: omniview.resource.v2.WriteDeclaration
+	(*WriteHead)(nil),               // 69: omniview.resource.v2.WriteHead
+	(*WriteInput)(nil),              // 70: omniview.resource.v2.WriteInput
+	(*RunHandle)(nil),               // 71: omniview.resource.v2.RunHandle
+	(*ObserveRunRequest)(nil),       // 72: omniview.resource.v2.ObserveRunRequest
+	(*RunReport)(nil),               // 73: omniview.resource.v2.RunReport
+	(*RunRefusal)(nil),              // 74: omniview.resource.v2.RunRefusal
+	(*FieldProblem)(nil),            // 75: omniview.resource.v2.FieldProblem
+	(*RunAnswer)(nil),               // 76: omniview.resource.v2.RunAnswer
+	(*ObserveRunResponse)(nil),      // 77: omniview.resource.v2.ObserveRunResponse
 }
 var file_proto_resource_v2_domain_proto_depIdxs = []int32{
 	0,   // 0: omniview.resource.v2.ResourceAddress.scope:type_name -> omniview.resource.v2.ScopeEntry
@@ -5586,88 +6344,102 @@ var file_proto_resource_v2_domain_proto_depIdxs = []int32{
 	35,  // 23: omniview.resource.v2.ResourceType.history:type_name -> omniview.resource.v2.HistoryPolicy
 	29,  // 24: omniview.resource.v2.ResourceType.keys:type_name -> omniview.resource.v2.KeyField
 	24,  // 25: omniview.resource.v2.ResourceType.presentation:type_name -> omniview.resource.v2.TypePresentation
-	27,  // 26: omniview.resource.v2.TypePresentation.columns:type_name -> omniview.resource.v2.ColumnHint
-	23,  // 27: omniview.resource.v2.TypePresentation.created_field:type_name -> omniview.resource.v2.FieldPath
-	23,  // 28: omniview.resource.v2.TypePresentation.status_field:type_name -> omniview.resource.v2.FieldPath
-	26,  // 29: omniview.resource.v2.TypePresentation.status_roles:type_name -> omniview.resource.v2.StatusRole
-	28,  // 30: omniview.resource.v2.TypePresentation.conditions_field:type_name -> omniview.resource.v2.ConditionsHint
-	23,  // 31: omniview.resource.v2.TypePresentation.read_only_paths:type_name -> omniview.resource.v2.FieldPath
-	25,  // 32: omniview.resource.v2.TypePresentation.status_conditions:type_name -> omniview.resource.v2.StatusCondition
-	23,  // 33: omniview.resource.v2.TypePresentation.leaving_field:type_name -> omniview.resource.v2.FieldPath
-	23,  // 34: omniview.resource.v2.ColumnHint.path:type_name -> omniview.resource.v2.FieldPath
-	23,  // 35: omniview.resource.v2.ConditionsHint.path:type_name -> omniview.resource.v2.FieldPath
-	30,  // 36: omniview.resource.v2.KeyField.when:type_name -> omniview.resource.v2.KeyCondition
-	22,  // 37: omniview.resource.v2.Catalog.types:type_name -> omniview.resource.v2.ResourceType
-	42,  // 38: omniview.resource.v2.Catalog.coverage:type_name -> omniview.resource.v2.Coverage
-	31,  // 39: omniview.resource.v2.Catalog.key_kinds:type_name -> omniview.resource.v2.KeyKind
-	32,  // 40: omniview.resource.v2.Catalog.connection_keys:type_name -> omniview.resource.v2.ConnectionKey
-	2,   // 41: omniview.resource.v2.CatalogRequest.route:type_name -> omniview.resource.v2.AccessRoute
-	2,   // 42: omniview.resource.v2.ReadTarget.route:type_name -> omniview.resource.v2.AccessRoute
-	7,   // 43: omniview.resource.v2.ReadTarget.scope:type_name -> omniview.resource.v2.QueryScope
-	2,   // 44: omniview.resource.v2.GetInput.route:type_name -> omniview.resource.v2.AccessRoute
-	3,   // 45: omniview.resource.v2.GetInput.reference:type_name -> omniview.resource.v2.ResourceReference
-	38,  // 46: omniview.resource.v2.EnumerateInput.target:type_name -> omniview.resource.v2.ReadTarget
-	38,  // 47: omniview.resource.v2.NativeQueryInput.target:type_name -> omniview.resource.v2.ReadTarget
-	13,  // 48: omniview.resource.v2.NativeQueryInput.query:type_name -> omniview.resource.v2.Value
-	45,  // 49: omniview.resource.v2.FactStringMap.entries:type_name -> omniview.resource.v2.FactMapEntry
-	44,  // 50: omniview.resource.v2.FactValue.strings_value:type_name -> omniview.resource.v2.FactStrings
-	46,  // 51: omniview.resource.v2.FactValue.string_map_value:type_name -> omniview.resource.v2.FactStringMap
-	47,  // 52: omniview.resource.v2.FactEntry.value:type_name -> omniview.resource.v2.FactValue
-	48,  // 53: omniview.resource.v2.DerivedPart.facts:type_name -> omniview.resource.v2.FactEntry
-	3,   // 54: omniview.resource.v2.DerivedLink.target:type_name -> omniview.resource.v2.ResourceReference
-	48,  // 55: omniview.resource.v2.DerivedLink.facts:type_name -> omniview.resource.v2.FactEntry
-	48,  // 56: omniview.resource.v2.DerivedFacts.facts:type_name -> omniview.resource.v2.FactEntry
-	49,  // 57: omniview.resource.v2.DerivedFacts.parts:type_name -> omniview.resource.v2.DerivedPart
-	50,  // 58: omniview.resource.v2.DerivedFacts.links:type_name -> omniview.resource.v2.DerivedLink
-	3,   // 59: omniview.resource.v2.Record.reference:type_name -> omniview.resource.v2.ResourceReference
-	13,  // 60: omniview.resource.v2.Record.body:type_name -> omniview.resource.v2.Value
-	17,  // 61: omniview.resource.v2.Record.representation:type_name -> omniview.resource.v2.Representation
-	42,  // 62: omniview.resource.v2.Record.coverage:type_name -> omniview.resource.v2.Coverage
-	51,  // 63: omniview.resource.v2.Record.derived:type_name -> omniview.resource.v2.DerivedFacts
-	52,  // 64: omniview.resource.v2.SourcePage.records:type_name -> omniview.resource.v2.Record
-	43,  // 65: omniview.resource.v2.SourcePage.count:type_name -> omniview.resource.v2.Count
-	42,  // 66: omniview.resource.v2.SourcePage.coverage:type_name -> omniview.resource.v2.Coverage
-	2,   // 67: omniview.resource.v2.MutationInput.route:type_name -> omniview.resource.v2.AccessRoute
-	3,   // 68: omniview.resource.v2.MutationInput.reference:type_name -> omniview.resource.v2.ResourceReference
-	13,  // 69: omniview.resource.v2.MutationInput.input:type_name -> omniview.resource.v2.Value
-	55,  // 70: omniview.resource.v2.MutationInput.patch:type_name -> omniview.resource.v2.FieldChange
-	23,  // 71: omniview.resource.v2.FieldChange.path:type_name -> omniview.resource.v2.FieldPath
-	13,  // 72: omniview.resource.v2.FieldChange.value:type_name -> omniview.resource.v2.Value
-	13,  // 73: omniview.resource.v2.FieldChange.expected:type_name -> omniview.resource.v2.Value
-	7,   // 74: omniview.resource.v2.TypeActionTarget.scope:type_name -> omniview.resource.v2.QueryScope
-	2,   // 75: omniview.resource.v2.ActionInput.route:type_name -> omniview.resource.v2.AccessRoute
-	3,   // 76: omniview.resource.v2.ActionInput.reference:type_name -> omniview.resource.v2.ResourceReference
-	13,  // 77: omniview.resource.v2.ActionInput.input:type_name -> omniview.resource.v2.Value
-	56,  // 78: omniview.resource.v2.ActionInput.type_target:type_name -> omniview.resource.v2.TypeActionTarget
-	3,   // 79: omniview.resource.v2.ActionInput.chosen:type_name -> omniview.resource.v2.ResourceReference
-	13,  // 80: omniview.resource.v2.PlanChange.value:type_name -> omniview.resource.v2.Value
-	3,   // 81: omniview.resource.v2.PlanTarget.reference:type_name -> omniview.resource.v2.ResourceReference
-	58,  // 82: omniview.resource.v2.PlanTarget.changes:type_name -> omniview.resource.v2.PlanChange
-	3,   // 83: omniview.resource.v2.PlanSkip.reference:type_name -> omniview.resource.v2.ResourceReference
-	59,  // 84: omniview.resource.v2.ActionPlan.targets:type_name -> omniview.resource.v2.PlanTarget
-	60,  // 85: omniview.resource.v2.ActionPlan.skipped:type_name -> omniview.resource.v2.PlanSkip
-	37,  // 86: omniview.resource.v2.Request.catalog_request:type_name -> omniview.resource.v2.CatalogRequest
-	39,  // 87: omniview.resource.v2.Request.get:type_name -> omniview.resource.v2.GetInput
-	40,  // 88: omniview.resource.v2.Request.enumerate:type_name -> omniview.resource.v2.EnumerateInput
-	41,  // 89: omniview.resource.v2.Request.native_query:type_name -> omniview.resource.v2.NativeQueryInput
-	54,  // 90: omniview.resource.v2.Request.mutate:type_name -> omniview.resource.v2.MutationInput
-	57,  // 91: omniview.resource.v2.Request.action:type_name -> omniview.resource.v2.ActionInput
-	65,  // 92: omniview.resource.v2.Request.connection:type_name -> omniview.resource.v2.ConnectionInput
-	62,  // 93: omniview.resource.v2.Request.features:type_name -> omniview.resource.v2.FeatureRequest
-	36,  // 94: omniview.resource.v2.Response.catalog:type_name -> omniview.resource.v2.Catalog
-	52,  // 95: omniview.resource.v2.Response.record:type_name -> omniview.resource.v2.Record
-	53,  // 96: omniview.resource.v2.Response.page:type_name -> omniview.resource.v2.SourcePage
-	13,  // 97: omniview.resource.v2.Response.value:type_name -> omniview.resource.v2.Value
-	66,  // 98: omniview.resource.v2.Response.connection:type_name -> omniview.resource.v2.ConnectionOutput
-	63,  // 99: omniview.resource.v2.Response.features:type_name -> omniview.resource.v2.FeatureSet
-	61,  // 100: omniview.resource.v2.Response.plan:type_name -> omniview.resource.v2.ActionPlan
-	64,  // 101: omniview.resource.v2.ResourceProvider.Call:input_type -> omniview.resource.v2.Request
-	67,  // 102: omniview.resource.v2.ResourceProvider.Call:output_type -> omniview.resource.v2.Response
-	102, // [102:103] is the sub-list for method output_type
-	101, // [101:102] is the sub-list for method input_type
-	101, // [101:101] is the sub-list for extension type_name
-	101, // [101:101] is the sub-list for extension extendee
-	0,   // [0:101] is the sub-list for field type_name
+	68,  // 26: omniview.resource.v2.ResourceType.writes:type_name -> omniview.resource.v2.WriteDeclaration
+	27,  // 27: omniview.resource.v2.TypePresentation.columns:type_name -> omniview.resource.v2.ColumnHint
+	23,  // 28: omniview.resource.v2.TypePresentation.created_field:type_name -> omniview.resource.v2.FieldPath
+	23,  // 29: omniview.resource.v2.TypePresentation.status_field:type_name -> omniview.resource.v2.FieldPath
+	26,  // 30: omniview.resource.v2.TypePresentation.status_roles:type_name -> omniview.resource.v2.StatusRole
+	28,  // 31: omniview.resource.v2.TypePresentation.conditions_field:type_name -> omniview.resource.v2.ConditionsHint
+	23,  // 32: omniview.resource.v2.TypePresentation.read_only_paths:type_name -> omniview.resource.v2.FieldPath
+	25,  // 33: omniview.resource.v2.TypePresentation.status_conditions:type_name -> omniview.resource.v2.StatusCondition
+	23,  // 34: omniview.resource.v2.TypePresentation.leaving_field:type_name -> omniview.resource.v2.FieldPath
+	23,  // 35: omniview.resource.v2.ColumnHint.path:type_name -> omniview.resource.v2.FieldPath
+	23,  // 36: omniview.resource.v2.ConditionsHint.path:type_name -> omniview.resource.v2.FieldPath
+	30,  // 37: omniview.resource.v2.KeyField.when:type_name -> omniview.resource.v2.KeyCondition
+	22,  // 38: omniview.resource.v2.Catalog.types:type_name -> omniview.resource.v2.ResourceType
+	42,  // 39: omniview.resource.v2.Catalog.coverage:type_name -> omniview.resource.v2.Coverage
+	31,  // 40: omniview.resource.v2.Catalog.key_kinds:type_name -> omniview.resource.v2.KeyKind
+	32,  // 41: omniview.resource.v2.Catalog.connection_keys:type_name -> omniview.resource.v2.ConnectionKey
+	2,   // 42: omniview.resource.v2.CatalogRequest.route:type_name -> omniview.resource.v2.AccessRoute
+	2,   // 43: omniview.resource.v2.ReadTarget.route:type_name -> omniview.resource.v2.AccessRoute
+	7,   // 44: omniview.resource.v2.ReadTarget.scope:type_name -> omniview.resource.v2.QueryScope
+	2,   // 45: omniview.resource.v2.GetInput.route:type_name -> omniview.resource.v2.AccessRoute
+	3,   // 46: omniview.resource.v2.GetInput.reference:type_name -> omniview.resource.v2.ResourceReference
+	38,  // 47: omniview.resource.v2.EnumerateInput.target:type_name -> omniview.resource.v2.ReadTarget
+	38,  // 48: omniview.resource.v2.NativeQueryInput.target:type_name -> omniview.resource.v2.ReadTarget
+	13,  // 49: omniview.resource.v2.NativeQueryInput.query:type_name -> omniview.resource.v2.Value
+	45,  // 50: omniview.resource.v2.FactStringMap.entries:type_name -> omniview.resource.v2.FactMapEntry
+	44,  // 51: omniview.resource.v2.FactValue.strings_value:type_name -> omniview.resource.v2.FactStrings
+	46,  // 52: omniview.resource.v2.FactValue.string_map_value:type_name -> omniview.resource.v2.FactStringMap
+	47,  // 53: omniview.resource.v2.FactEntry.value:type_name -> omniview.resource.v2.FactValue
+	48,  // 54: omniview.resource.v2.DerivedPart.facts:type_name -> omniview.resource.v2.FactEntry
+	3,   // 55: omniview.resource.v2.DerivedLink.target:type_name -> omniview.resource.v2.ResourceReference
+	48,  // 56: omniview.resource.v2.DerivedLink.facts:type_name -> omniview.resource.v2.FactEntry
+	48,  // 57: omniview.resource.v2.DerivedFacts.facts:type_name -> omniview.resource.v2.FactEntry
+	49,  // 58: omniview.resource.v2.DerivedFacts.parts:type_name -> omniview.resource.v2.DerivedPart
+	50,  // 59: omniview.resource.v2.DerivedFacts.links:type_name -> omniview.resource.v2.DerivedLink
+	3,   // 60: omniview.resource.v2.Record.reference:type_name -> omniview.resource.v2.ResourceReference
+	13,  // 61: omniview.resource.v2.Record.body:type_name -> omniview.resource.v2.Value
+	17,  // 62: omniview.resource.v2.Record.representation:type_name -> omniview.resource.v2.Representation
+	42,  // 63: omniview.resource.v2.Record.coverage:type_name -> omniview.resource.v2.Coverage
+	51,  // 64: omniview.resource.v2.Record.derived:type_name -> omniview.resource.v2.DerivedFacts
+	52,  // 65: omniview.resource.v2.SourcePage.records:type_name -> omniview.resource.v2.Record
+	43,  // 66: omniview.resource.v2.SourcePage.count:type_name -> omniview.resource.v2.Count
+	42,  // 67: omniview.resource.v2.SourcePage.coverage:type_name -> omniview.resource.v2.Coverage
+	2,   // 68: omniview.resource.v2.MutationInput.route:type_name -> omniview.resource.v2.AccessRoute
+	3,   // 69: omniview.resource.v2.MutationInput.reference:type_name -> omniview.resource.v2.ResourceReference
+	13,  // 70: omniview.resource.v2.MutationInput.input:type_name -> omniview.resource.v2.Value
+	55,  // 71: omniview.resource.v2.MutationInput.patch:type_name -> omniview.resource.v2.FieldChange
+	23,  // 72: omniview.resource.v2.FieldChange.path:type_name -> omniview.resource.v2.FieldPath
+	13,  // 73: omniview.resource.v2.FieldChange.value:type_name -> omniview.resource.v2.Value
+	13,  // 74: omniview.resource.v2.FieldChange.expected:type_name -> omniview.resource.v2.Value
+	7,   // 75: omniview.resource.v2.TypeActionTarget.scope:type_name -> omniview.resource.v2.QueryScope
+	2,   // 76: omniview.resource.v2.ActionInput.route:type_name -> omniview.resource.v2.AccessRoute
+	3,   // 77: omniview.resource.v2.ActionInput.reference:type_name -> omniview.resource.v2.ResourceReference
+	13,  // 78: omniview.resource.v2.ActionInput.input:type_name -> omniview.resource.v2.Value
+	56,  // 79: omniview.resource.v2.ActionInput.type_target:type_name -> omniview.resource.v2.TypeActionTarget
+	3,   // 80: omniview.resource.v2.ActionInput.chosen:type_name -> omniview.resource.v2.ResourceReference
+	13,  // 81: omniview.resource.v2.PlanChange.value:type_name -> omniview.resource.v2.Value
+	3,   // 82: omniview.resource.v2.PlanTarget.reference:type_name -> omniview.resource.v2.ResourceReference
+	58,  // 83: omniview.resource.v2.PlanTarget.changes:type_name -> omniview.resource.v2.PlanChange
+	3,   // 84: omniview.resource.v2.PlanSkip.reference:type_name -> omniview.resource.v2.ResourceReference
+	59,  // 85: omniview.resource.v2.ActionPlan.targets:type_name -> omniview.resource.v2.PlanTarget
+	60,  // 86: omniview.resource.v2.ActionPlan.skipped:type_name -> omniview.resource.v2.PlanSkip
+	37,  // 87: omniview.resource.v2.Request.catalog_request:type_name -> omniview.resource.v2.CatalogRequest
+	39,  // 88: omniview.resource.v2.Request.get:type_name -> omniview.resource.v2.GetInput
+	40,  // 89: omniview.resource.v2.Request.enumerate:type_name -> omniview.resource.v2.EnumerateInput
+	41,  // 90: omniview.resource.v2.Request.native_query:type_name -> omniview.resource.v2.NativeQueryInput
+	54,  // 91: omniview.resource.v2.Request.mutate:type_name -> omniview.resource.v2.MutationInput
+	57,  // 92: omniview.resource.v2.Request.action:type_name -> omniview.resource.v2.ActionInput
+	65,  // 93: omniview.resource.v2.Request.connection:type_name -> omniview.resource.v2.ConnectionInput
+	62,  // 94: omniview.resource.v2.Request.features:type_name -> omniview.resource.v2.FeatureRequest
+	70,  // 95: omniview.resource.v2.Request.write:type_name -> omniview.resource.v2.WriteInput
+	36,  // 96: omniview.resource.v2.Response.catalog:type_name -> omniview.resource.v2.Catalog
+	52,  // 97: omniview.resource.v2.Response.record:type_name -> omniview.resource.v2.Record
+	53,  // 98: omniview.resource.v2.Response.page:type_name -> omniview.resource.v2.SourcePage
+	13,  // 99: omniview.resource.v2.Response.value:type_name -> omniview.resource.v2.Value
+	66,  // 100: omniview.resource.v2.Response.connection:type_name -> omniview.resource.v2.ConnectionOutput
+	63,  // 101: omniview.resource.v2.Response.features:type_name -> omniview.resource.v2.FeatureSet
+	61,  // 102: omniview.resource.v2.Response.plan:type_name -> omniview.resource.v2.ActionPlan
+	76,  // 103: omniview.resource.v2.Response.run:type_name -> omniview.resource.v2.RunAnswer
+	2,   // 104: omniview.resource.v2.WriteHead.route:type_name -> omniview.resource.v2.AccessRoute
+	56,  // 105: omniview.resource.v2.WriteHead.target:type_name -> omniview.resource.v2.TypeActionTarget
+	69,  // 106: omniview.resource.v2.WriteInput.head:type_name -> omniview.resource.v2.WriteHead
+	13,  // 107: omniview.resource.v2.WriteInput.input:type_name -> omniview.resource.v2.Value
+	69,  // 108: omniview.resource.v2.ObserveRunRequest.head:type_name -> omniview.resource.v2.WriteHead
+	71,  // 109: omniview.resource.v2.ObserveRunRequest.handle:type_name -> omniview.resource.v2.RunHandle
+	71,  // 110: omniview.resource.v2.RunReport.handle:type_name -> omniview.resource.v2.RunHandle
+	75,  // 111: omniview.resource.v2.RunRefusal.fields:type_name -> omniview.resource.v2.FieldProblem
+	73,  // 112: omniview.resource.v2.RunAnswer.report:type_name -> omniview.resource.v2.RunReport
+	74,  // 113: omniview.resource.v2.RunAnswer.refused:type_name -> omniview.resource.v2.RunRefusal
+	76,  // 114: omniview.resource.v2.ObserveRunResponse.answer:type_name -> omniview.resource.v2.RunAnswer
+	64,  // 115: omniview.resource.v2.ResourceProvider.Call:input_type -> omniview.resource.v2.Request
+	67,  // 116: omniview.resource.v2.ResourceProvider.Call:output_type -> omniview.resource.v2.Response
+	116, // [116:117] is the sub-list for method output_type
+	115, // [115:116] is the sub-list for method input_type
+	115, // [115:115] is the sub-list for extension type_name
+	115, // [115:115] is the sub-list for extension extendee
+	0,   // [0:115] is the sub-list for field type_name
 }
 
 func init() { file_proto_resource_v2_domain_proto_init() }
@@ -5715,6 +6487,7 @@ func file_proto_resource_v2_domain_proto_init() {
 		(*Request_Action)(nil),
 		(*Request_Connection)(nil),
 		(*Request_Features)(nil),
+		(*Request_Write)(nil),
 	}
 	file_proto_resource_v2_domain_proto_msgTypes[67].OneofWrappers = []any{
 		(*Response_Catalog)(nil),
@@ -5725,6 +6498,12 @@ func file_proto_resource_v2_domain_proto_init() {
 		(*Response_Features)(nil),
 		(*Response_PreviewJson)(nil),
 		(*Response_Plan)(nil),
+		(*Response_Run)(nil),
+	}
+	file_proto_resource_v2_domain_proto_msgTypes[76].OneofWrappers = []any{
+		(*RunAnswer_Report)(nil),
+		(*RunAnswer_Refused)(nil),
+		(*RunAnswer_Paused)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
@@ -5732,7 +6511,7 @@ func file_proto_resource_v2_domain_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_proto_resource_v2_domain_proto_rawDesc), len(file_proto_resource_v2_domain_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   68,
+			NumMessages:   78,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
