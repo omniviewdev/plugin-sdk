@@ -3,6 +3,27 @@
 The contract changes of each release of the SDK, from the snapshots of its surfaces (pkg/contract/snapshots).
 Written by hack/release.sh; do not edit a section by hand.
 
+## v0.88.0 - 2026-12-31
+
+### Contract changes
+
+- `sdk/resource@5`: revision 26 → 29, 87 items added
+
+## Notes for plugin authors: v0.88.0
+
+Nothing has to change in a plugin. Both new parts need a host that announces them. Omniview 0.38.0 and earlier do not.
+
+- **Creates that are followed.** `Registration.Create` with `CreateFacts` makes an object whose name the backend gives,
+  whose work takes minutes, or whose answer can get lost. `Registration.ObserveRun` with `Lifecycle.Reached` lets the
+  host look later what became of it, also after a restart. A type that declares `Create` gets its creates there and no
+  longer through `Mutate`; updates and deletes stay. An older host still reaches `Create`, but is refused where it could
+  not tell a person what happens. Declaring a create offers it to agents too, as before. See
+  [creates that are followed](docs/resource-v2-api.md#creates-that-are-followed). (#385, #386)
+- **A connection that now reaches another system.** Return `resourcev2.NewReplaced(name)` from `CreateClient` or
+  `CheckConnection`, and follow the connection only when `resourcev2.AcceptedTarget(ctx)` is that name: it is the
+  person's answer. Set `min_ide_version` to the first Omniview that hands answers on. See
+  [taking the answer](docs/connections.md#say-that-a-connection-now-reaches-another-system-and-take-the-answer). (#383)
+
 ## v0.87.0 - 2026-12-30
 
 ### Contract changes
