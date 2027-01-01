@@ -64,4 +64,8 @@
 // MaxLine, MaxFields, MaxDepth and MaxKey bound the work for one line, and the work grows with the length of the line
 // and no faster. A line past a limit keeps what was found before it, and FlagCut says so. MaxKeys bounds the names that
 // one Keys holds.
+//
+// # Entries of several lines
+//
+// Traces says which lines belong to one stack trace. It is apart from Scan, which looks at one line.
 package scan

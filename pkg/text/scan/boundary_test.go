@@ -20,7 +20,8 @@ func TestTheTextCoreImportsOnlyWhatItMust(t *testing.T) {
 	require.Contains(t, paths, module+"severity")
 	for _, path := range paths {
 		first, _, _ := strings.Cut(path, "/")
-		allowed := !strings.Contains(first, ".") || path == module+"severity" || strings.HasPrefix(path, module+"text/")
+		allowed := !strings.Contains(first, ".") || path == module+"severity" || strings.HasPrefix(path, module+"text/") ||
+			path == "github.com/JohanLindvall/multiline/patterns"
 		require.True(t, allowed, "%s is not for the text core", path)
 	}
 }
