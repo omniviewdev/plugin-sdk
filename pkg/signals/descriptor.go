@@ -222,6 +222,9 @@ type Descriptor struct {
 	Dimensions []Dimension
 	// Options are what a view of a logs signal may offer, at most one of each kind. Only a logs signal has them.
 	Options []LogOption
+	// SelectsRows is the provider's statement that a read of rows takes a selection (RowsRead.Selection). Only a logs
+	// signal has it.
+	SelectsRows bool
 }
 
 // Dimension names a label key that a view may group and filter by.
@@ -363,8 +366,8 @@ func checkDescriptor(d *Descriptor) *Error {
 
 // checkLogControls checks what a view of a logs signal may group, filter and offer.
 func checkLogControls(d *Descriptor) *Error {
-	if d.Kind != KindLogs && (len(d.Dimensions) > 0 || len(d.Options) > 0) {
-		return refuseFrame(RuleKind, "a signal that is not logs has dimensions or options")
+	if d.Kind != KindLogs && (len(d.Dimensions) > 0 || len(d.Options) > 0 || d.SelectsRows) {
+		return refuseFrame(RuleKind, "a signal that is not logs has dimensions or options, or selects rows")
 	}
 	if err := checkDimensions(d.Dimensions); err != nil {
 		return err

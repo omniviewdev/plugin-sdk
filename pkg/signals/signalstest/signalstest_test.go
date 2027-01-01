@@ -175,6 +175,8 @@ func TestEveryBrokenProviderFailsWithItsRule(t *testing.T) {
 		{"a series whose times fall", signalstest.RuleSort,
 			wrapping(func(p *minimal.Provider) signals.Provider { return descendingSeries{base{p}} })},
 		{"more rows than were asked for", signalstest.RuleBudget, rows(overTheLimit)},
+		{"a selection of rows that is not heeded", signalstest.RuleSelection,
+			wrapping(func(p *minimal.Provider) signals.Provider { return ignoresTheSelection{base{p}} })},
 		{"a summary that counts more dropped sources than a report may", signalstest.RuleFrame,
 			streaming(countsTooManyDropped)},
 		{"a table entry sent twice", signalstest.RuleTables, streaming(repeatsAnEntry)},

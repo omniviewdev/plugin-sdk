@@ -564,6 +564,24 @@ func (q *queries) rows(ctx context.Context) {
 				}
 				q.checkRows(response, kind, order)
 			}
+			if d.SelectsRows {
+				q.selection(ctx, d.ID)
+			}
+		}
+	}
+}
+
+// selection reads the rows of no source: a provider that does not heed the selection answers with lines.
+func (q *queries) selection(ctx context.Context, signal string) {
+	read := signals.ReadWindow{Rows: &signals.RowsRead{
+		Since: q.fx.At - later, Until: q.fx.At, Limit: rowsLimit, Order: signals.OrderNewestFirst,
+		Selection: &signals.Selection{},
+	}}
+	response, _ := q.ask(ctx, q.fx.request([]string{signal}, read))
+	for i := range response.Frames {
+		if response.Frames[i].Rows > 0 {
+			q.add(RuleSelection, "a read of %s that selects no source answers lines", q.name(signal))
+			return
 		}
 	}
 }

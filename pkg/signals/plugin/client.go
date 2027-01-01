@@ -48,6 +48,8 @@ type Client struct {
 	configures atomic.Int32
 	// evaluates is set once a catalog of the plugin that passed has listed an evaluator.
 	evaluates atomic.Bool
+	// selects is set once one has listed a signal that selects rows.
+	selects atomic.Bool
 
 	mu  sync.Mutex
 	mux *clientMux
@@ -105,6 +107,9 @@ func (c *Client) Describe(ctx context.Context, request signals.DescribeRequest) 
 	if len(catalog.Evaluators) > 0 {
 		c.evaluates.Store(true)
 	}
+	if slices.ContainsFunc(catalog.Descriptors, func(d signals.Descriptor) bool { return d.SelectsRows }) {
+		c.selects.Store(true)
+	}
 	for i := range catalog.Descriptors {
 		if d := &catalog.Descriptors[i]; d.Recipe != nil && !d.RecipeUsable() {
 			d.Recipe, d.RecipeDropped = nil, true
@@ -115,15 +120,15 @@ func (c *Client) Describe(ctx context.Context, request signals.DescribeRequest) 
 
 func hasUnit(recipe signals.Recipe) bool { return recipe.Unit != "" }
 
-// peerEvaluates reports whether the plugin has listed an evaluator, and reads the catalog of the connection when the
-// client has heard of none.
-func (c *Client) peerEvaluates(ctx context.Context, connection string) (bool, error) {
-	if !c.evaluates.Load() {
+// peerSays reports whether a catalog of the plugin has said what the flag holds, and reads the catalog of the
+// connection when the client has heard of none that did.
+func (c *Client) peerSays(ctx context.Context, said *atomic.Bool, connection string) (bool, error) {
+	if !said.Load() {
 		if _, err := c.Describe(ctx, signals.DescribeRequest{Connection: connection}); err != nil {
 			return false, err
 		}
 	}
-	return c.evaluates.Load(), nil
+	return said.Load(), nil
 }
 
 // Query asks the plugin for the frames that answer a read, and returns the response that passes QueryResponse.Validate.
@@ -131,13 +136,15 @@ func (c *Client) peerEvaluates(ctx context.Context, connection string) (bool, er
 // A datasource and the units of recipes are sent only to a plugin whose catalog has listed an evaluator: the server of
 // a plugin built before them refuses a request with a member that it does not know. A query that names a datasource is
 // otherwise answered here with Unimplemented, and the recipes of one that names none are sent without their units. A
-// client that has heard of no evaluator reads the catalog of the connection first.
+// client that has heard of no evaluator reads the catalog of the connection first. A selection of rows goes the same
+// way, by a catalog that has listed a signal that selects rows, and is otherwise answered with Unimplemented: an answer
+// of other sources than those that were asked for would mislead.
 func (c *Client) Query(ctx context.Context, request signals.QueryRequest) (signals.QueryResponse, error) {
 	if err := request.ValidatePublished(); err != nil {
 		return signals.QueryResponse{}, requestRefused(err)
 	}
 	if request.Datasource != "" || slices.ContainsFunc(request.Recipes, hasUnit) {
-		evaluates, err := c.peerEvaluates(ctx, request.Connection)
+		evaluates, err := c.peerSays(ctx, &c.evaluates, request.Connection)
 		if err != nil {
 			return signals.QueryResponse{}, err
 		}
@@ -149,6 +156,15 @@ func (c *Client) Query(ctx context.Context, request signals.QueryRequest) (signa
 			for i := range request.Recipes {
 				request.Recipes[i].Unit = ""
 			}
+		}
+	}
+	if request.Window.Rows != nil && request.Window.Rows.Selection != nil {
+		selects, err := c.peerSays(ctx, &c.selects, request.Connection)
+		if err != nil {
+			return signals.QueryResponse{}, err
+		}
+		if !selects {
+			return signals.QueryResponse{}, status.Error(codes.Unimplemented, signals.FailUnsupported.Sentence())
 		}
 	}
 	reply := &replyCodec{}

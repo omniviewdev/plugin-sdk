@@ -205,7 +205,7 @@ func buildCommonTables() commonTables {
 
 // providerTables are the messages of Describe and Query.
 type providerTables struct {
-	describe, catalog, query, response, querySubject, recipe, read *wireMessage
+	describe, catalog, query, response, querySubject, recipe, read, filter, selection *wireMessage
 }
 
 func buildProviderTables(c commonTables) providerTables {
@@ -222,15 +222,24 @@ func buildProviderTables(c commonTables) providerTables {
 		nesteds("dimensions", message(signalsPackage+"SignalDimension",
 			str("key", MaxSourceLabelKeyBytes), str("label", MaxDisplayBytes)), MaxFacets),
 		nesteds("options", message(signalsPackage+"SignalLogOption",
-			enumeration("kind"), str("label", MaxDisplayBytes)), len(LogOptionKinds())))
+			enumeration("kind"), str("label", MaxDisplayBytes)), len(LogOptionKinds())),
+		flag("selects_rows"))
 	evaluator := message(signalsPackage+"Evaluator",
 		str("name", MaxIDBytes), nested("source", c.evaluatorSource), flag("range_reuse"), flag("range_to_current"))
 	querySubject := message(signalsPackage+"QuerySubject",
 		str("plugin_id", MaxIDBytes),
 		nested("subject", c.subject).bounded(maxSubjectWireBytes).budgeted(MaxSubjectEntryBytes))
 	current := message(signalsPackage+"CurrentRead", varint("at"), varint("max_sample_age_ns"))
+	filter := message(signalsPackage+"DimensionFilter",
+		str("key", MaxSourceLabelKeyBytes), strs("values", MaxFilterValues, MaxSourceLabelValueBytes), flag("not"))
+	rule := message(signalsPackage+"SourceRule",
+		flag("defaults_only"), str("text", MaxSelectionTextBytes), nesteds("where", filter, MaxRuleFilters))
+	selection := message(signalsPackage+"Selection",
+		nesteds("rules", rule, MaxSelectionRules), strs("include", MaxSelectionRefs, MaxSourceIDBytes).pooled(),
+		strs("exclude", MaxSelectionRefs, MaxSourceIDBytes).pooled(), varint("limit"))
 	rows := message(signalsPackage+"RowsRead",
-		varint("since"), varint("until"), varint("limit"), str("cursor", MaxCursorBytes), enumeration("order"))
+		varint("since"), varint("until"), varint("limit"), str("cursor", MaxCursorBytes), enumeration("order"),
+		nested("selection", selection).budgeted(MaxSelectionBytes))
 	read := message(signalsPackage+"ReadWindow",
 		nested("current", current).member(), nested("range", c.window).member(), nested("rows", rows).member())
 	return providerTables{
@@ -245,24 +254,17 @@ func buildProviderTables(c commonTables) providerTables {
 			str("datasource", MaxDatasourceIDBytes)),
 		response: message(signalsPackage+"QueryResponse",
 			nesteds("frames", c.frame, MaxResponseFrames), str("next_cursor", MaxCursorBytes)),
-		querySubject: querySubject, recipe: recipe, read: read,
+		querySubject: querySubject, recipe: recipe, read: read, filter: filter, selection: selection,
 	}
 }
 
 // sessionTables are the messages of a session's selection, catalog and reports.
 type sessionTables struct {
-	openRequest, selection, selectionResult, sourcesRequest, facetValuesRequest *wireMessage
-	sourcePage, facetValuePage, event, failure                                  *wireMessage
+	openRequest, selectionResult, sourcesRequest, facetValuesRequest *wireMessage
+	sourcePage, facetValuePage, event, failure                       *wireMessage
 }
 
 func buildSessionTables(c commonTables, p providerTables) sessionTables {
-	filter := message(signalsPackage+"DimensionFilter",
-		str("key", MaxSourceLabelKeyBytes), strs("values", MaxFilterValues, MaxSourceLabelValueBytes), flag("not"))
-	rule := message(signalsPackage+"SourceRule",
-		flag("defaults_only"), str("text", MaxSelectionTextBytes), nesteds("where", filter, MaxRuleFilters))
-	selection := message(signalsPackage+"Selection",
-		nesteds("rules", rule, MaxSelectionRules), strs("include", MaxSelectionRefs, MaxSourceIDBytes).pooled(),
-		strs("exclude", MaxSelectionRefs, MaxSourceIDBytes).pooled(), varint("limit"))
 	info := message(signalsPackage+"SourceInfo",
 		str("id", MaxSourceIDBytes), str("kind", MaxSourceKindBytes), str("label", MaxSourceLabelBytes),
 		nesteds("labels", c.sourceLabel, MaxLabels), flag("default"), enumeration("state"),
@@ -283,12 +285,11 @@ func buildSessionTables(c commonTables, p providerTables) sessionTables {
 	return sessionTables{
 		openRequest: message(signalsPackage+"OpenRequest",
 			str("connection", MaxIDBytes), nested("origin", p.querySubject), strs("signals", maxOpenSignals, MaxNameBytes),
-			nested("selection", selection).budgeted(MaxSelectionBytes), varint("since"), varint("tail"),
+			nested("selection", p.selection).budgeted(MaxSelectionBytes), varint("since"), varint("tail"),
 			flag("follow"), flag("previous")),
-		selection:       selection,
 		selectionResult: message(signalsPackage+"SelectionResult", varint("revision"), varint("limit")),
 		sourcesRequest: message(signalsPackage+"SourcesRequest",
-			str("text", MaxSelectionTextBytes), nesteds("where", filter, MaxRuleFilters),
+			str("text", MaxSelectionTextBytes), nesteds("where", p.filter, MaxRuleFilters),
 			varints("states", len(SourceStates())).enum(), str("cursor", MaxPageCursorBytes), varint("limit")),
 		facetValuesRequest: message(signalsPackage+"FacetValuesRequest",
 			str("key", MaxSourceLabelKeyBytes), str("text", MaxSelectionTextBytes),
@@ -307,9 +308,9 @@ func buildSessionTables(c commonTables, p providerTables) sessionTables {
 }
 
 // buildStreamTables makes the two messages of the stream, which the transport reads.
-func buildStreamTables(c commonTables, s sessionTables) (*wireMessage, *wireMessage) {
+func buildStreamTables(c commonTables, p providerTables, s sessionTables) (*wireMessage, *wireMessage) {
 	update := message(signalsPackage+"UpdateInput",
-		varint("call"), nested("selection", s.selection).budgeted(MaxSelectionBytes))
+		varint("call"), nested("selection", p.selection).budgeted(MaxSelectionBytes))
 	listSources := message(signalsPackage+"ListSourcesInput", varint("call"), nested("request", s.sourcesRequest))
 	listFacets := message(signalsPackage+"ListFacetValuesInput",
 		varint("call"), nested("request", s.facetValuesRequest))
@@ -422,7 +423,7 @@ func buildWireTables() (map[string]wireRoot, wireShape) {
 	c := buildCommonTables()
 	p := buildProviderTables(c)
 	s := buildSessionTables(c, p)
-	input, output := buildStreamTables(c, s)
+	input, output := buildStreamTables(c, p, s)
 	configure, configured := buildConfigureTables(c, p)
 	find := message(signalsPackage+"FindSourcesRequest", str("connection", MaxIDBytes), varint("deadline_ns"))
 	found := message(signalsPackage+"FindSourcesResponse",

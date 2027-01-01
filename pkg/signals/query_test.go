@@ -134,6 +134,8 @@ func requestCases() []requestCase {
 			rowsWindow(func(r *signals.RowsRead) { r.Limit = signals.MaxRows + 1 })},
 		{"a read of rows in no order", signals.RuleWindow, "", signals.NoRow,
 			rowsWindow(func(r *signals.RowsRead) { r.Order = "" })},
+		{"a selection of rows that names a source by no id", signals.RuleRequest, "", signals.NoRow,
+			rowsWindow(func(r *signals.RowsRead) { r.Selection = &signals.Selection{Include: []string{""}} })},
 		{"a cursor that is not UTF-8", signals.RuleCursor, "", signals.NoRow,
 			rowsWindow(func(r *signals.RowsRead) { r.Cursor = "\xff" })},
 		{"a recipe with no expression", signals.RuleRecipe, "", signals.NoRow, func(r *signals.QueryRequest) {

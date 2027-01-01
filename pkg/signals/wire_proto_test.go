@@ -69,6 +69,7 @@ func wireCatalog() signals.Catalog {
 		},
 	}
 	logs.Dimensions, logs.Options = controls()
+	logs.SelectsRows = true
 	return signals.Catalog{
 		Descriptors: []signals.Descriptor{validDescriptor(), withRecipe, logs}, Epoch: "epoch-7",
 		Evaluators: []signals.Evaluator{promql("d1")},
@@ -223,6 +224,7 @@ func wireGoldens() []wireGolden {
 		queryGolden("query-current", func(*signals.QueryRequest) {}),
 		queryGolden("query-range", rangeWindowOf),
 		queryGolden("query-rows", rowsWindowOf),
+		queryGolden("query-rows-selected", selectedRowsWindowOf),
 		{
 			name: "response", root: "QueryResponse", empty: func() proto.Message { return new(signalspb.QueryResponse) },
 			build: func(t testing.TB) proto.Message { return wireResponse(t).ToProto() },
@@ -405,6 +407,12 @@ func rowsWindowOf(r *signals.QueryRequest) {
 	r.Window = signals.ReadWindow{Rows: &signals.RowsRead{
 		Since: testStart, Until: testStart + testStep, Limit: 200, Cursor: "page-2", Order: signals.OrderOldestFirst,
 	}}
+}
+
+func selectedRowsWindowOf(r *signals.QueryRequest) {
+	rowsWindowOf(r)
+	selection := wireSelection()
+	r.Window.Rows.Selection = &selection
 }
 
 func queryGolden(name string, window func(*signals.QueryRequest)) wireGolden {

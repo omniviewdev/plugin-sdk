@@ -1,13 +1,13 @@
 {
   "id": "sdk/signals@1",
   "native": "SignalsFrameMajor",
-  "revision": 8,
+  "revision": 9,
   "kind": [
     "proto",
     "frame"
   ],
   "direction": "both",
-  "digest": "sha256:9aaddc4c84a2e7c9ee02ab7fc30150308b803b16449c928e2843b87b2c6009ed",
+  "digest": "sha256:5750e1e631878cef0d4ee9f1d1738ea9088dc2e01e8f8f7b8b64ec1f91bb5b69",
   "items": [
     {
       "key": "enum:omniview.sdk.signals.v1.Cause",
@@ -778,6 +778,10 @@
       "since": 1
     },
     {
+      "key": "field:omniview.sdk.signals.v1.RowsRead.selection=6:singular:omniview.sdk.signals.v1.Selection:json=selection",
+      "since": 9
+    },
+    {
       "key": "field:omniview.sdk.signals.v1.RowsRead.since=1:singular:sint64:json=since",
       "since": 1
     },
@@ -936,6 +940,10 @@
     {
       "key": "field:omniview.sdk.signals.v1.SignalDescriptor.recipe=11:singular:omniview.sdk.signals.v1.Recipe:json=recipe",
       "since": 1
+    },
+    {
+      "key": "field:omniview.sdk.signals.v1.SignalDescriptor.selects_rows=14:singular:bool:json=selectsRows",
+      "since": 9
     },
     {
       "key": "field:omniview.sdk.signals.v1.SignalDescriptor.source=6:singular:omniview.sdk.signals.v1.Source:json=source",

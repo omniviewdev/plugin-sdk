@@ -11,12 +11,12 @@ cpu.recipecores"	CPU usage*
 
 cpu.recipebetasum(rate(x[5m]))"
 window5m*cores
-•
+—
 pod.logs"Logs*
 alpha	core/v1/*2 
 alphaprodgrafana"d1*lokiPb
 partPartb
-	container	Containerj	SincejPreviousjTailepoch-7"3
+	container	Containerj	SincejPreviousjTailpepoch-7"3
 promql%
 
 kubernetesgrafana"d1*

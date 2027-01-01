@@ -142,6 +142,8 @@ message SignalDescriptor {
   repeated SignalDimension dimensions = 12;
   // The options that a view of a logs signal may offer: at most one of each kind.
   repeated SignalLogOption options = 13;
+  // True when a read of the rows of a logs signal takes a selection of the sources.
+  bool selects_rows = 14;
 }
 
 message SignalDimension {
@@ -233,6 +235,9 @@ message RowsRead {
   int64 limit = 3;
   string cursor = 4;
   Order order = 5;
+  // The sources of a logs signal to read, and the default ones when it is absent. It is sent only to a plugin whose
+  // catalog has a signal that selects rows.
+  Selection selection = 6;
 }
 
 message QueryResponse {

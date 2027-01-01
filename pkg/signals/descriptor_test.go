@@ -116,6 +116,9 @@ func descriptorCases() []descriptorCase {
 		{"a range to current of an events signal", signals.RuleKind, func(d *signals.Descriptor) {
 			d.Kind, d.Unit, d.RangeToCurrent = signals.KindEvents, "", true
 		}},
+		{"a selection of the rows of a numeric signal", signals.RuleKind, func(d *signals.Descriptor) {
+			d.Kind, d.SelectsRows = signals.KindNumeric, true
+		}},
 		{"a recipe with no evaluator", signals.RuleRecipe, withRecipe(func(r *signals.Recipe) { r.Evaluator = "" })},
 		{"a recipe with no expression", signals.RuleRecipe, withRecipe(func(r *signals.Recipe) { r.Expression = "" })},
 		{"a recipe with an id that is not UTF-8", signals.RuleRecipe, withRecipe(func(r *signals.Recipe) {
