@@ -1,0 +1,71 @@
+ts=2027-01-01T17:19:02.113Z level=warn caller=main.go:180 msg="Error loading config" err="open /etc/app/config.yaml: no such file or directory"
+kk,TTTTTTTTTTTTTTTTTTTTTTTT.kkkkk,LLLL.kkkkkk,sssssssssss.kkk,mmmmmmmmmmmmmmmmmmmmmm.kkk,ssssssssssssssssssssssssssssssssssssssssssssssssssssss
+logfmt, level "warning", flags 00000, 2027-01-01T17:19:02.113Z
+message "Error loading config"
+  ts = "2027-01-01T17:19:02.113Z" time
+  level = "warn" text
+  caller = "main.go:180" text
+  msg = "Error loading config" text
+  err = "open /etc/app/config.yaml: no such file or directory" text
+
+time="2027-01-01T17:19:02Z" level=info msg="shim disconnected" id=4bf92f3577b34da6a3ce929d0e0e4736 namespace=k8s.io
+kkkk,TTTTTTTTTTTTTTTTTTTTTT.kkkkk,LLLL.kkk,mmmmmmmmmmmmmmmmmmm.kk,IIIIIIIIIIIIIIIIIIIIIIIIIIIIIIII.kkkkkkkkk,ssssss
+logfmt, level "info", flags 00000, 2027-01-01T17:19:02Z
+message "shim disconnected"
+  time = "2027-01-01T17:19:02Z" time
+  level = "info" text
+  msg = "shim disconnected" text
+  id = "4bf92f3577b34da6a3ce929d0e0e4736" id
+  namespace = "k8s.io" text
+
+t=2027-01-01T17:19:02+0100 lvl=eror msg="Request Completed" logger=context userId=0 method=GET path=/api/live status=500 remote_addr=10.0.3.7 time_ms=3 duration=3.14ms size=1.5KiB referer=
+k,TTTTTTTTTTTTTTTTTTTTTTTT.kkk,LLLL.kkk,mmmmmmmmmmmmmmmmmmm.kkkkkk,sssssss.kkkkkk,d.kkkkkk,sss.kkkk,PPPPPPPPP.kkkkkk,ddd.kkkkkkkkkkk,AAAAAAAA.kkkkkkk,d.kkkkkkkk,DDDDDD.kkkk,SSSSSS.kkkkkkk,
+logfmt, level "error", flags 00000, 2027-01-01T16:19:02Z
+message "Request Completed"
+  t = "2027-01-01T17:19:02+0100" time
+  lvl = "eror" text
+  msg = "Request Completed" text
+  logger = "context" text
+  userId = "0" number
+  method = "GET" text
+  path = "/api/live" path
+  status = "500" number
+  remote_addr = "10.0.3.7" address
+  time_ms = "3" number
+  duration = "3.14ms" duration
+  size = "1.5KiB" size
+  referer = "" text
+
+level=info msg="say \"hi\"" list=a,b,c fn=foo(bar) empty= done=true
+kkkkk,LLLL.kkk,mmmmmmmmmmmm.kkkk,sssss.kk,ssssssss.kkkkk,.kkkk,bbbb
+logfmt, level "info", flags 00000
+message "say \"hi\""
+  level = "info" text
+  msg = "say \"hi\"" text from "say \\\"hi\\\""
+  list = "a,b,c" text
+  fn = "foo(bar)" text
+  empty = "" text
+  done = "true" bool
+
+at=info method=GET path="/" host=example.com fwd="192.0.2.10" dyno=web.1 connect=1ms service=18ms status=200 bytes=1532
+kk,ssss.kkkkkk,sss.kkkk,sss.kkkk,sssssssssss.kkk,ssssssssssss.kkkk,sssss.kkkkkkk,DDD.kkkkkkk,DDDD.kkkkkk,ddd.kkkkk,dddd
+logfmt, level "", flags 00000
+message "at=info method=GET path=\"/\" host=example.com fwd=\"192.0.2.10\" dyno=web.1 connect=1ms service=18ms status=200 bytes=1532"
+  at = "info" text
+  method = "GET" text
+  path = "/" text
+  host = "example.com" text
+  fwd = "192.0.2.10" address
+  dyno = "web.1" text
+  connect = "1ms" duration
+  service = "18ms" duration
+  status = "200" number
+  bytes = "1532" number
+
+done in=3 out=4
+.....kk,d.kkk,d
+logfmt, level "", flags 00000
+message "done in=3 out=4"
+  in = "3" number
+  out = "4" number
+
