@@ -20,9 +20,9 @@ func TestASourceThatIsNotReadyIsPendingTakesNoSlotAndCountsNoFailure(t *testing.
 	require.Equal(t, []string{"b"}, r.startedIDs(), "its slot goes to the next source")
 	require.Zero(t, r.e.br.run, "and no failure is counted")
 	require.Equal(t, 1, r.e.counts[signals.StatePending])
-	r.e.want(a, false, false)
+	r.e.want(SourceWant{Ref: a, Selected: false, Pinned: false})
 	require.Equal(t, signals.StateAvailable, r.stateOf(a), "a source that is not selected is available whatever it was")
-	r.e.want(a, true, false)
+	r.e.want(SourceWant{Ref: a, Selected: true, Pinned: false})
 	require.Equal(t, signals.StatePending, r.stateOf(a), "and pending again when it is selected")
 }
 
@@ -35,7 +35,7 @@ func TestASourceAddedPendingTakesNoSlot(t *testing.T) {
 		Ref: ref, ID: "a", Pending: true, Intro: Introduction{Source: ref, ID: "a", Subject: 1},
 		Open: func(context.Context, StreamRequest) (io.ReadCloser, error) { return nil, io.EOF },
 	}))
-	r.e.want(ref, true, false)
+	r.e.want(SourceWant{Ref: ref, Selected: true, Pinned: false})
 	require.Empty(t, r.startedIDs())
 	require.Equal(t, signals.StatePending, r.stateOf(ref))
 }

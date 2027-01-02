@@ -571,7 +571,7 @@ func remainingCredit(c *Chunk, from int) int64 {
 // Want says whether the selection covers a source and whether it includes it.
 func (s *Scheduler) Want(ctx context.Context, ref SourceRef, selected, pinned bool) error {
 	return s.call(ctx, func() error {
-		s.eng.want(ref, selected, pinned)
+		s.eng.want(SourceWant{Ref: ref, Selected: selected, Pinned: pinned})
 		s.apply(s.eng.take())
 		return nil
 	})

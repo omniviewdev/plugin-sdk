@@ -151,7 +151,7 @@ func directScheduler(b *testing.B, sources int) (*Scheduler, *fakeClock) {
 			b.Fatal(addErr)
 		}
 		s.srcs[src.Ref] = &sourceState{src: src}
-		s.eng.want(src.Ref, true, false)
+		s.eng.want(SourceWant{Ref: src.Ref, Selected: true, Pinned: false})
 	}
 	for {
 		for _, a := range s.eng.take() {
@@ -266,7 +266,7 @@ func BenchmarkChurn(b *testing.B) {
 		if err := e.add(src); err != nil {
 			b.Fatal(err)
 		}
-		e.want(next, true, false)
+		e.want(SourceWant{Ref: next, Selected: true, Pinned: false})
 		clock.Advance(StartInterval)
 		e.tick(clock.Now())
 		e.remove(next)

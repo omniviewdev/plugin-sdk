@@ -214,14 +214,17 @@ func (e *engine) forget(n *node) {
 	delete(e.nodes, n.src.Ref)
 }
 
-// want says whether the selection covers a source and whether it includes it.
-func (e *engine) want(ref SourceRef, selected, pinned bool) {
-	n := e.nodes[ref]
-	if n == nil || n.removed {
-		return
+// want says of each source whether the selection covers it and whether it includes it. Slots are given when all of them
+// are set: the share of the tail budget that a source opens with is that of the whole selection.
+func (e *engine) want(wants ...SourceWant) {
+	for _, w := range wants {
+		n := e.nodes[w.Ref]
+		if n == nil || n.removed {
+			continue
+		}
+		e.setPinned(n, w.Pinned)
+		e.setSelected(n, w.Selected)
 	}
-	e.setPinned(n, pinned)
-	e.setSelected(n, selected)
 	e.reconcile()
 }
 
@@ -649,6 +652,30 @@ func (e *engine) endSource(n *node, reason string) {
 	e.acts = append(e.acts, action{kind: actLine, ref: n.src.Ref, level: severity.Info, text: text})
 }
 
+// failureWords says a class of failure to a person who reads the log.
+func failureWords(class string) string {
+	switch signals.ProviderErrorKind(class) {
+	case signals.FailDenied:
+		return "access was denied"
+	case signals.FailNotFound:
+		return "it was not found"
+	case signals.FailUnsupported:
+		return "it is not supported"
+	case signals.FailInvalid:
+		return "the request is not valid"
+	case signals.FailUnavailable:
+		return "it cannot be reached"
+	case signals.FailDeadline:
+		return "it took too long to answer"
+	case signals.FailTooLarge:
+		return "its answer is too large"
+	case signals.FailCanceled:
+		return "it was canceled"
+	case signals.FailInternal:
+	}
+	return "internal error"
+}
+
 // failSource ends a source for good: it keeps no slot and is not tried again, unless it is pinned anew. A permanent
 // failure counts in the run that holds the breaker.
 func (e *engine) failSource(n *node, class string) {
@@ -669,7 +696,8 @@ func (e *engine) markFailed(n *node, class string) {
 	n.failSeq = e.failSeq
 	n.attempts = 0
 	e.setState(n, signals.StateFailed)
-	e.acts = append(e.acts, action{kind: actLine, ref: n.src.Ref, level: severity.Error, text: "failed: " + class})
+	text := "failed: " + failureWords(class)
+	e.acts = append(e.acts, action{kind: actLine, ref: n.src.Ref, level: severity.Error, text: text})
 }
 
 // reconnect keeps a source's slot and opens its stream again after a backoff. A session that does not follow gives it
