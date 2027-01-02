@@ -142,12 +142,12 @@ type SourceWant struct {
 // heard from, so that a source that fails at once does not hold back the ones that were selected with it.
 func (s *Scheduler) Wants(ctx context.Context, wants []SourceWant) error {
 	return s.call(ctx, func() error {
-		for _, w := range wants {
-			if len(s.succ) > 0 && s.updateSuccessorWant(w.Ref, w.Selected, w.Pinned) {
-				continue
-			}
-			s.eng.want(w.Ref, w.Selected, w.Pinned)
+		if len(s.succ) > 0 {
+			wants = slices.DeleteFunc(slices.Clone(wants), func(w SourceWant) bool {
+				return s.updateSuccessorWant(w.Ref, w.Selected, w.Pinned)
+			})
 		}
+		s.eng.want(wants...)
 		s.apply(s.eng.take())
 		return nil
 	})

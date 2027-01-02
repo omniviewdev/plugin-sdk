@@ -45,7 +45,7 @@ func (s *Scheduler) Replace(ctx context.Context, old SourceRef, src Source, sele
 			if err := s.addLocked(src); err != nil {
 				return err
 			}
-			s.eng.want(src.Ref, selected, pinned)
+			s.eng.want(SourceWant{Ref: src.Ref, Selected: selected, Pinned: pinned})
 			s.apply(s.eng.take())
 			return nil
 		}
@@ -123,7 +123,7 @@ func (s *Scheduler) advanceSuccessors() {
 		sc.held = 0
 		delete(s.succ, old)
 		if s.addLocked(sc.src) == nil {
-			s.eng.want(sc.src.Ref, sc.selected, sc.pinned)
+			s.eng.want(SourceWant{Ref: sc.src.Ref, Selected: sc.selected, Pinned: sc.pinned})
 			s.apply(s.eng.take())
 		}
 	}

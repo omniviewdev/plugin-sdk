@@ -605,7 +605,7 @@ func TestAReaderThatPanicsFailsItsSourceAndNoOtherOne(t *testing.T) {
 		synctest.Wait()
 		require.Contains(t, r.sink.bodies(), "still here")
 		require.Contains(t, r.sink.states("bad"), signals.StateFailed)
-		require.Contains(t, r.sink.bodies(), "failed: internal")
+		require.Contains(t, r.sink.bodies(), "failed: internal error")
 		require.ErrorIs(t, r.stop(), context.Canceled)
 	})
 }

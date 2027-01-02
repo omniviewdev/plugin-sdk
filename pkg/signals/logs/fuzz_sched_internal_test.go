@@ -86,7 +86,7 @@ func FuzzEngine(f *testing.F) {
 					Ref: ref, ID: id, Rank: []int64{int64(arg >> 4)}, Intro: Introduction{Source: ref, ID: id, Subject: 1},
 				})
 			case 1:
-				e.want(ref, arg&0x10 != 0, arg&0x20 != 0)
+				e.want(SourceWant{Ref: ref, Selected: arg&0x10 != 0, Pinned: arg&0x20 != 0})
 			case 2:
 				if gens[ref] != 0 {
 					e.opened(ref, gens[ref], arg&0x80 != 0)

@@ -64,7 +64,7 @@ func (r *rig) add(id string, rank ...int64) SourceRef {
 // addWanted adds a source and has the selection cover it.
 func (r *rig) addWanted(id string, rank ...int64) SourceRef {
 	ref := r.add(id, rank...)
-	r.e.want(ref, true, false)
+	r.e.want(SourceWant{Ref: ref, Selected: true, Pinned: false})
 	return ref
 }
 
@@ -186,9 +186,9 @@ func TestTheOpeningPaceIsTenThenOnePer100ms(t *testing.T) {
 func TestFreeSlotsGoToTheWaitingSourcesInTheOrderPinRankID(t *testing.T) {
 	r := newRig(t, func(c *engineConfig) { c.Limit = 2 })
 	p1 := r.add("p1", 0)
-	r.e.want(p1, true, true)
+	r.e.want(SourceWant{Ref: p1, Selected: true, Pinned: true})
 	p2 := r.add("p2", 0)
-	r.e.want(p2, true, true)
+	r.e.want(SourceWant{Ref: p2, Selected: true, Pinned: true})
 	require.Equal(t, []string{"p1", "p2"}, r.startedIDs())
 	r.open(p1)
 	r.open(p2)
@@ -197,7 +197,7 @@ func TestFreeSlotsGoToTheWaitingSourcesInTheOrderPinRankID(t *testing.T) {
 	u3 := r.addWanted("u3", 2)
 	u4 := r.addWanted("u4", 2) // the same rank as u3: the id decides
 	q := r.add("q", 9)
-	r.e.want(q, true, true) // a pin, whatever its rank, and no pin to take a slot from
+	r.e.want(SourceWant{Ref: q, Selected: true, Pinned: true}) // a pin, whatever its rank, and no pin to take a slot from
 	require.Empty(t, r.stops())
 	st, why, _ := r.e.state(u1)
 	require.Equal(t, signals.StateWaiting, st)
@@ -253,7 +253,7 @@ func TestAPinTakesTheSlotOfTheLowestOrderedUnpinnedSourceAndNeverOfAPin(t *testi
 	r.open(a)
 	r.open(b)
 	c := r.add("c", 5)
-	r.e.want(c, true, true)
+	r.e.want(SourceWant{Ref: c, Selected: true, Pinned: true})
 	require.Equal(t, []string{"b"}, r.stops(), "the lowest-ordered unpinned source gives its slot up")
 	r.end(b, context.Canceled)
 	require.Equal(t, []string{"c"}, r.startedIDs())
@@ -261,14 +261,14 @@ func TestAPinTakesTheSlotOfTheLowestOrderedUnpinnedSourceAndNeverOfAPin(t *testi
 
 	r.open(c)
 	d := r.add("d", 0)
-	r.e.want(d, true, true)
+	r.e.want(SourceWant{Ref: d, Selected: true, Pinned: true})
 	require.Equal(t, []string{"a"}, r.stops(), "a second pin takes the one that is left")
 	r.end(a, context.Canceled)
 	require.Equal(t, []string{"d"}, r.startedIDs())
 
 	r.open(d)
 	e := r.add("e", 0)
-	r.e.want(e, true, true)
+	r.e.want(SourceWant{Ref: e, Selected: true, Pinned: true})
 	require.Empty(t, r.stops(), "a pin never takes the slot of a pin")
 	require.Equal(t, signals.StateWaiting, r.stateOf(e))
 }
@@ -277,7 +277,7 @@ func TestAPinTakesTheSlotOfTheLowestOrderedUnpinnedSourceAndNeverOfAPin(t *testi
 func TestLoweringTheLimitStopsUnpinnedSourcesLowestFirstThenPins(t *testing.T) {
 	r := newRig(t, func(c *engineConfig) { c.Limit = 4 })
 	p := r.add("p", 0)
-	r.e.want(p, true, true)
+	r.e.want(SourceWant{Ref: p, Selected: true, Pinned: true})
 	var refs []SourceRef
 	for i := range 3 {
 		refs = append(refs, r.addWanted("u"+strconv.Itoa(i), int64(i)))
@@ -303,7 +303,7 @@ func TestASourceThatLeavesTheSelectionOrTheCatalogGivesUpItsSlot(t *testing.T) {
 	b := r.addWanted("b", 2)
 	require.Equal(t, []string{"a"}, r.startedIDs())
 	r.open(a)
-	r.e.want(a, false, false)
+	r.e.want(SourceWant{Ref: a, Selected: false, Pinned: false})
 	require.Equal(t, []string{"a"}, r.stops())
 	r.end(a, context.Canceled)
 	require.Equal(t, []string{"b"}, r.startedIDs())
@@ -324,7 +324,7 @@ func TestAStreamThatOpensAfterItsReaderWasToldToStopLeavesItsSourceWaiting(t *te
 	a := r.addWanted("a", 2)
 	require.Equal(t, []string{"a"}, r.startedIDs())
 	p := r.add("p", 9)
-	r.e.want(p, true, true)
+	r.e.want(SourceWant{Ref: p, Selected: true, Pinned: true})
 	require.Equal(t, []string{"a"}, r.stops())
 	r.open(a) // the stream of a opened as the stop was given
 	require.Equal(t, signals.StateWaiting, r.stateOf(a))
@@ -585,7 +585,7 @@ func TestAFailedSourceSaysSoInTheWordsOfItsClassAndNeverInTheTextOfItsError(t *t
 	r.take()
 	r.failNow(a, signals.NotFound(errors.New("secret token in a message")))
 	require.Equal(t, signals.StateFailed, r.stateOf(a))
-	require.Equal(t, []string{"failed: notFound"}, r.lines(a))
+	require.Equal(t, []string{"failed: it was not found"}, r.lines(a))
 }
 
 // A permanent failure of a pin is asked about again when the pin is made again.
@@ -595,11 +595,26 @@ func TestAPinOnAFailedSourceAsksForAnotherTry(t *testing.T) {
 	r.take()
 	r.failNow(a, errGone)
 	require.Equal(t, signals.StateFailed, r.stateOf(a))
-	r.e.want(a, true, true)
+	r.e.want(SourceWant{Ref: a, Selected: true, Pinned: true})
 	require.Equal(t, []string{"a"}, r.startedIDs())
 }
 
 // The tail budget.
+
+// The sources of a selection open with the same share, the first of them too.
+func TestTheSourcesThatAreSelectedTogetherShareTheTailBudgetEqually(t *testing.T) {
+	r := newRig(t, func(c *engineConfig) { c.TailBudget = 1000 })
+	wants := make([]SourceWant, 5)
+	for i := range wants {
+		wants[i] = SourceWant{Ref: r.add("s" + strconv.Itoa(i)), Selected: true, Pinned: false}
+	}
+	r.e.want(wants...)
+	starts := r.take()
+	require.Len(t, starts, len(wants))
+	for _, start := range starts {
+		require.Equal(t, int64(200), start.req.TailLines, "source %s", r.ids[start.ref])
+	}
+}
 
 func TestTheTailBudgetGivesEachSourceAtLeast50Lines(t *testing.T) {
 	for _, tc := range []struct {
@@ -619,7 +634,7 @@ func TestTheTailBudgetGivesEachSourceAtLeast50Lines(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			r := newRig(t, func(c *engineConfig) { c.TailBudget = tc.budget; c.Limit = tc.limit })
 			for i := range tc.selected {
-				r.e.want(r.add("s"+strconv.Itoa(i)), true, false)
+				r.e.want(SourceWant{Ref: r.add("s" + strconv.Itoa(i)), Selected: true, Pinned: false})
 			}
 			require.Equal(t, tc.want, r.e.tailShare())
 		})
