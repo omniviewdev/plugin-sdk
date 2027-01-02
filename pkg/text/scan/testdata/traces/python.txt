@@ -1,0 +1,8 @@
+ERROR:root:order 1042 failed
+Traceback (most recent call last):
+  File "/app/shop/orders.py", line 42, in place
+    total = price(item=item, count=count, tax=tax)
+  File "/app/shop/prices.py", line 7, in price
+    return item.price * count
+AttributeError: 'NoneType' object has no attribute 'price'
+INFO:root:next order

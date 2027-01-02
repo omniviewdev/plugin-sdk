@@ -1,0 +1,6 @@
+ts=2027-01-01T17:19:02.113Z level=warn caller=main.go:180 msg="Error loading config" err="open /etc/app/config.yaml: no such file or directory"
+time="2027-01-01T17:19:02Z" level=info msg="shim disconnected" id=4bf92f3577b34da6a3ce929d0e0e4736 namespace=k8s.io
+t=2027-01-01T17:19:02+0100 lvl=eror msg="Request Completed" logger=context userId=0 method=GET path=/api/live status=500 remote_addr=10.0.3.7 time_ms=3 duration=3.14ms size=1.5KiB referer=
+level=info msg="say \"hi\"" list=a,b,c fn=foo(bar) empty= done=true
+at=info method=GET path="/" host=example.com fwd="192.0.2.10" dyno=web.1 connect=1ms service=18ms status=200 bytes=1532
+done in=3 out=4

@@ -1,0 +1,107 @@
+2027-01-01 17:19:02,113 - app.worker - WARNING - queue is 80 long, retry in 1m30s
+TTTTTTTTTTTTTTTTTTTTTTT................LLLLLLL............dd................DDDDD
+plain, level "warning", flags 01000, 2027-01-01T17:19:02.113Z
+message "2027-01-01 17:19:02,113 - app.worker - WARNING - queue is 80 long, retry in 1m30s"
+
+2027-01-01T17:19:02.113Z  INFO 1 --- [main] c.e.shop.ShopApplication : Started ShopApplication in 4.2 seconds (process running for 5.01)
+TTTTTTTTTTTTTTTTTTTTTTTT..LLLL.d..................................................................ddd..............................dddd.
+plain, level "info", flags 00000, 2027-01-01T17:19:02.113Z
+message "2027-01-01T17:19:02.113Z  INFO 1 --- [main] c.e.shop.ShopApplication : Started ShopApplication in 4.2 seconds (process running for 5.01)"
+
+2027/01/01 17:19:02 [error] 29#29: *7 connect() failed (111: Connection refused) while connecting to upstream, client: 192.0.2.10, server: example.com, request: "GET /a HTTP/1.1", upstream: "http://10.0.0.9:8080/a"
+TTTTTTTTTTTTTTTTTTT..LLLLL..........d...................ddd............................................................AAAAAAAAAA................................sssssssssssssssss............ssssssssssssssssssssssss
+plain, level "error", flags 01000, 2027-01-01T17:19:02Z
+message "2027/01/01 17:19:02 [error] 29#29: *7 connect() failed (111: Connection refused) while connecting to upstream, client: 192.0.2.10, server: example.com, request: \"GET /a HTTP/1.1\", upstream: \"http://10.0.0.9:8080/a\""
+
+2027/01/01 17:19:02 [notice] 1#1: start worker process 29
+TTTTTTTTTTTTTTTTTTT..LLLLLL............................dd
+plain, level "info", flags 01000, 2027-01-01T17:19:02Z
+message "2027/01/01 17:19:02 [notice] 1#1: start worker process 29"
+
+1:M 01 Jan 2027 17:19:02.113 * Background saving started by pid 42
+....TTTTTTTTTTTTTTTTTTTTTTTT....................................dd
+plain, level "", flags 01000, 2027-01-01T17:19:02.113Z
+message "1:M 01 Jan 2027 17:19:02.113 * Background saving started by pid 42"
+
+Jan  1 17:19:02 node-1 kubelet[912]: Failed to pull image "registry.example.com/shop/web:1.4.2"
+TTTTTTTTTTTTTTT................ddd........................sssssssssssssssssssssssssssssssssssss
+plain, level "", flags 01000, 2027-01-01T17:19:02Z
+message "Jan  1 17:19:02 node-1 kubelet[912]: Failed to pull image \"registry.example.com/shop/web:1.4.2\""
+
+2027-01-01 17:19:02.113 CET [41] LOG:  duration: 812.4 ms  statement: SELECT 1
+TTTTTTTTTTTTTTTTTTTTTTT......dd..................ddddd.......................d
+plain, level "", flags 01000, 2027-01-01T17:19:02.113Z
+message "2027-01-01 17:19:02.113 CET [41] LOG:  duration: 812.4 ms  statement: SELECT 1"
+
+ERROR:root:cannot open /var/log/error.log: [Errno 13] Permission denied: '/var/log/error.log'
+LLLLL..................PPPPPPPPPPPPPPPPPP.........dd.....................ssssssssssssssssssss
+plain, level "error", flags 00000
+message "ERROR:root:cannot open /var/log/error.log: [Errno 13] Permission denied: '/var/log/error.log'"
+
+info: Microsoft.Hosting.Lifetime[14]
+LLLL.............................dd.
+plain, level "info", flags 00000
+message "info: Microsoft.Hosting.Lifetime[14]"
+
+fail: Microsoft.AspNetCore.Server.Kestrel[13]
+LLLL......................................dd.
+plain, level "error", flags 00000
+message "fail: Microsoft.AspNetCore.Server.Kestrel[13]"
+
+[2027-01-01 17:19:02,113] INFO [GroupCoordinator 1]: Member consumer-1 joined (kafka.coordinator.group.GroupCoordinator)
+.TTTTTTTTTTTTTTTTTTTTTTT..LLLL...................d......................................................................
+plain, level "info", flags 01000, 2027-01-01T17:19:02.113Z
+message "[2027-01-01 17:19:02,113] INFO [GroupCoordinator 1]: Member consumer-1 joined (kafka.coordinator.group.GroupCoordinator)"
+
+17:19:02.113 [http-nio-8080-exec-1] DEBUG o.s.web.servlet.DispatcherServlet - GET "/owners?lastName=", parameters={masked}
+TTTTTTTTTTTT........................LLLLL.........................................sssssssssssssssssss..kkkkkkkkkk,ssssssss
+plain, level "debug", flags 00000
+message "17:19:02.113 [http-nio-8080-exec-1] DEBUG o.s.web.servlet.DispatcherServlet - GET \"/owners?lastName=\", parameters={masked}"
+  parameters = "{masked}" text
+
+Listening on http://0.0.0.0:8080, pid=7 env=prod (tls=off)
+.............UUUUUUUUUUUUUUUUUUU..kkk,d.kkk,ssss..kkk,sss.
+plain, level "", flags 00000
+message "Listening on http://0.0.0.0:8080, pid=7 env=prod (tls=off)"
+  pid = "7" number
+  env = "prod" text
+  tls = "off" text
+
+panic: runtime error: index out of range [5] with length 3
+LLLLL.....................................d..............d
+plain, level "fatal", flags 00000
+message "panic: runtime error: index out of range [5] with length 3"
+
+	at com.example.shop.Cart.total(Cart.java:42)
+.............................................
+plain, level "", flags 00000
+message "\tat com.example.shop.Cart.total(Cart.java:42)"
+
+user f47ac10b-58cc-4372-a567-0e02b2c3d479 moved -3 of 10.5 MiB, 20MiB left at fe80::1 from 10.0.0.0/16
+.....IIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIII.......dd....dddd......SSSSS.........AAAAAAA......AAAAAAAAAAA
+plain, level "", flags 00000
+message "user f47ac10b-58cc-4372-a567-0e02b2c3d479 moved -3 of 10.5 MiB, 20MiB left at fe80::1 from 10.0.0.0/16"
+
+INFO payload {"order":{"id":7,"paid":true},"level":"warn"}
+LLLL..........kkkkkkk,.kkkk,d.kkkkkk,bbbb..kkkkkkk,LLLLLL.
+plain, level "warning", flags 00000
+message "INFO payload {\"order\":{\"id\":7,\"paid\":true},\"level\":\"warn\"}"
+  id = "7" number
+  paid = "true" bool
+  level = "warn" text
+
+Get "https://example.com/v1": dial tcp: lookup example.com: no such host
+....ssssssssssssssssssssssss............................................
+plain, level "", flags 00000
+message "Get \"https://example.com/v1\": dial tcp: lookup example.com: no such host"
+
+it's the users' "first" choice, error-free, no terrors
+................sssssss...............................
+plain, level "", flags 00000
+message "it's the users' \"first\" choice, error-free, no terrors"
+
+état: café ouvert, 3 clients
+...................d........
+plain, level "", flags 00000
+message "état: café ouvert, 3 clients"
+

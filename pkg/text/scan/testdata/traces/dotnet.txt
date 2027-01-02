@@ -1,0 +1,4 @@
+Unhandled exception. System.InvalidOperationException: no payment method
+   at Shop.Cart.Pay() in /src/Shop/Cart.cs:line 42
+   at Shop.Program.Main(String[] args) in /src/Shop/Program.cs:line 17
+done

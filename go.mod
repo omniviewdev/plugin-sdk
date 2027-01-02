@@ -7,6 +7,7 @@ retract v0.14.4
 
 require (
 	cel.dev/cel-go v0.33.1
+	github.com/JohanLindvall/multiline v0.0.17
 	github.com/chromedp/cdproto v0.161.4
 	github.com/chromedp/chromedp v0.24.8
 	github.com/creack/pty v1.1.24

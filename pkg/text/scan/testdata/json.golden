@@ -1,0 +1,115 @@
+{"level":"info","ts":1767225600.1234567,"caller":"controller/controller.go:214","msg":"Starting workers","controller":"ingress","worker count":5}
+,kkkkkkk,LLLLLL,kkkk,TTTTTTTTTTTTTTTTTT,kkkkkkkk,ssssssssssssssssssssssssssssss,kkkkk,mmmmmmmmmmmmmmmmmm,kkkkkkkkkkkk,sssssssss,kkkkkkkkkkkkkk,d,
+json, level "info", flags 00000, 2026-01-01T00:00:00.123456Z
+message "Starting workers"
+  level = "info" text
+  ts = "1767225600.1234567" number
+  caller = "controller/controller.go:214" text
+  msg = "Starting workers" text
+  controller = "ingress" text
+  worker count = "5" number
+
+{"level":"error","ts":"2027-01-01T17:19:02.113Z","logger":"http","msg":"payment authorization failed","http":{"method":"POST","path":"/api/v1/checkout","status":502},"duration_ms":812.4,"retry":false,"cause":null,"trace_id":"4bf92f3577b34da6a3ce929d0e0e4736"}
+,kkkkkkk,LLLLLLL,kkkk,TTTTTTTTTTTTTTTTTTTTTTTTTT,kkkkkkkk,ssssss,kkkkk,mmmmmmmmmmmmmmmmmmmmmmmmmmmmmm,kkkkkk,,kkkkkkkk,ssssss,kkkkkk,ssssssssssssssssss,kkkkkkkk,ddd,,kkkkkkkkkkkkk,ddddd,kkkkkkk,bbbbb,kkkkkkk,nnnn,kkkkkkkkkk,ssssssssssssssssssssssssssssssssss,
+json, level "error", flags 00000, 2027-01-01T17:19:02.113Z
+message "payment authorization failed"
+  level = "error" text
+  ts = "2027-01-01T17:19:02.113Z" time
+  logger = "http" text
+  msg = "payment authorization failed" text
+  http.method = "POST" text
+  http.path = "/api/v1/checkout" path
+  http.status = "502" number
+  duration_ms = "812.4" number
+  retry = "false" bool
+  cause = "null" null
+  trace_id = "4bf92f3577b34da6a3ce929d0e0e4736" id
+
+{"level":"ERROR","ts":1.7672256001234567e+09,"msg":"reconciler error","error":"Get \"https://10.96.0.1:443/api\": dial tcp 10.96.0.1:443: connect: connection refused","attempts":[1,2,{"wait":"3s"}]}
+,kkkkkkk,LLLLLLL,kkkk,TTTTTTTTTTTTTTTTTTTTTT,kkkkk,mmmmmmmmmmmmmmmmmm,kkkkkkk,ssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss,kkkkkkkkkk,,d,d,,kkkkkk,ssss,,,
+json, level "error", flags 00000, 2026-01-01T00:00:00.123456Z
+message "reconciler error"
+  level = "ERROR" text
+  ts = "1.7672256001234567e+09" number
+  msg = "reconciler error" text
+  error = "Get \"https://10.96.0.1:443/api\": dial tcp 10.96.0.1:443: connect: connection refused" text from "Get \\\"https://10.96.0.1:443/api\\\": dial tcp 10.96.0.1:443: connect: connection refused"
+  attempts = "[1,2,{\"wait\":\"3s\"}]" text
+
+{"level":30,"time":1767225600123,"pid":1,"hostname":"web-0","req":{"id":7,"method":"GET","url":"/healthz"},"msg":"request completed","responseTime":"1.5ms"}
+,kkkkkkk,dd,kkkkkk,TTTTTTTTTTTTT,kkkkk,d,kkkkkkkkkk,sssssss,kkkkk,,kkkk,d,kkkkkkkk,sssss,kkkkk,ssssssssss,,kkkkk,mmmmmmmmmmmmmmmmmmm,kkkkkkkkkkkkkk,sssssss,
+json, level "", flags 00000, 2026-01-01T00:00:00.123Z
+message "request completed"
+  level = "30" number
+  time = "1767225600123" number
+  pid = "1" number
+  hostname = "web-0" text
+  req.id = "7" number
+  req.method = "GET" text
+  req.url = "/healthz" path
+  msg = "request completed" text
+  responseTime = "1.5ms" duration
+
+{"@t":"2027-01-01T17:19:02.1130000Z","@mt":"Order {OrderId} placed","@l":"Warning","OrderId":1042}
+,kkkk,TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT,kkkkk,mmmmmmmmmmmmmmmmmmmmmmmm,kkkk,LLLLLLLLL,kkkkkkkkk,dddd,
+json, level "warning", flags 00000, 2027-01-01T17:19:02.113Z
+message "Order {OrderId} placed"
+  @t = "2027-01-01T17:19:02.1130000Z" time
+  @mt = "Order {OrderId} placed" text
+  @l = "Warning" text
+  OrderId = "1042" number
+
+{"level":"info","ts":1767225600.25,"logger":"http.log.access","msg":"handled request","request":{"remote_ip":"192.0.2.10","proto":"HTTP/2.0","method":"GET","host":"example.com","uri":"/a?b=c","headers":{"User-Agent":["curl/8.5.0"]}},"bytes_read":0,"duration":0.000482,"size":1532,"status":200}
+,kkkkkkk,LLLLLL,kkkk,TTTTTTTTTTTTT,kkkkkkkk,sssssssssssssssss,kkkkk,mmmmmmmmmmmmmmmmm,kkkkkkkkk,,kkkkkkkkkkk,ssssssssssss,kkkkkkk,ssssssssss,kkkkkkkk,sssss,kkkkkk,sssssssssssss,kkkkk,ssssssss,kkkkkkkkk,,kkkkkkkkkkkk,,ssssssssssss,,,,kkkkkkkkkkkk,d,kkkkkkkkkk,dddddddd,kkkkkk,dddd,kkkkkkkk,ddd,
+json, level "info", flags 00000, 2026-01-01T00:00:00.25Z
+message "handled request"
+  level = "info" text
+  ts = "1767225600.25" number
+  logger = "http.log.access" text
+  msg = "handled request" text
+  request.remote_ip = "192.0.2.10" address
+  request.proto = "HTTP/2.0" text
+  request.method = "GET" text
+  request.host = "example.com" text
+  request.uri = "/a?b=c" path
+  request.headers.User-Agent = "[\"curl/8.5.0\"]" text
+  bytes_read = "0" number
+  duration = "0.000482" number
+  size = "1532" number
+  status = "200" number
+
+{"log":"2027-01-01 17:19:02 ERROR cannot open \u00e9t\u00e9.db\n","stream":"stderr","time":"2027-01-01T17:19:02.113456789Z"}
+,kkkkk,mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm,kkkkkkkk,ssssssss,kkkkkk,TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT,
+json, level "error", flags 00000, 2027-01-01T17:19:02.113456Z
+message "2027-01-01 17:19:02 ERROR cannot open été.db\n"
+  log = "2027-01-01 17:19:02 ERROR cannot open été.db\n" text from "2027-01-01 17:19:02 ERROR cannot open \\u00e9t\\u00e9.db\\n"
+  stream = "stderr" text
+  time = "2027-01-01T17:19:02.113456789Z" time
+
+{"timestamp":"2027-01-01T17:19:02.113+01:00","severity":"NOTICE","message":"","labels":{}}
+,kkkkkkkkkkk,TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT,kkkkkkkkkk,LLLLLLLL,kkkkkkkkk,mm,kkkkkkkk,,,,
+json, level "info", flags 00000, 2027-01-01T16:19:02.113Z
+message ""
+  timestamp = "2027-01-01T17:19:02.113+01:00" time
+  severity = "NOTICE" text
+  message = "" text
+
+{"level":"info","msg":"cut off in the middle of a wor
+.kkkkkkk,LLLLLL.kkkkk,mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm
+plain, level "info", flags 00000
+message "{\"level\":\"info\",\"msg\":\"cut off in the middle of a wor"
+  level = "info" text
+  msg = "cut off in the middle of a wor" text
+
+  {"msg":"spaces around","ok" : true}  
+..,kkkkk,mmmmmmmmmmmmmmm,kkkk.,.bbbb,..
+json, level "", flags 00000
+message "spaces around"
+  msg = "spaces around" text
+  ok = "true" bool
+
+{"status":"no level, an error in the text"}
+,kkkkkkkk,ssssssssssssssssssssssssssssssss,
+json, level "", flags 00000
+message ""
+  status = "no level, an error in the text" text
+

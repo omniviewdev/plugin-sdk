@@ -1,0 +1,84 @@
+192.0.2.10 - - [01/Jan/2027:17:19:02 +0000] "GET /index.html HTTP/1.1" 200 2326
+AAAAAAAAAA.....TTTTTTTTTTTTTTTTTTTTTTTTTTTT..MMM.PPPPPPPPPPP.ssssssss..ddd.dddd
+access, level "info", flags 10000, 2027-01-01T17:19:02Z
+message "GET /index.html HTTP/1.1"
+  client = "192.0.2.10" address
+  method = "GET" method
+  path = "/index.html" path
+  protocol = "HTTP/1.1" text
+  status = "200" number
+  bytes = "2326" number
+
+192.0.2.10 - frank [01/Jan/2027:17:19:02 -0700] "POST /api/v1/orders?debug=1 HTTP/2.0" 503 197 "https://example.com/cart" "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36"
+AAAAAAAAAA...sssss.TTTTTTTTTTTTTTTTTTTTTTTTTTTT..MMMM.PPPPPPPPPPPPPPPPPPPPPP.ssssssss..ddd.ddd.ssssssssssssssssssssssssss.ssssssssssssssssssssssssssssssssssssssssssssssssssss
+access, level "error", flags 10000, 2027-01-02T00:19:02Z
+message "POST /api/v1/orders?debug=1 HTTP/2.0"
+  client = "192.0.2.10" address
+  user = "frank" text
+  method = "POST" method
+  path = "/api/v1/orders?debug=1" path
+  protocol = "HTTP/2.0" text
+  status = "503" number
+  bytes = "197" number
+  referer = "https://example.com/cart" url
+  agent = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36" text
+
+10.244.1.7 - - [01/Jan/2027:17:19:02 +0000] "GET /healthz HTTP/1.1" 404 0 "-" "kube-probe/1.33" 0.003
+AAAAAAAAAA.....TTTTTTTTTTTTTTTTTTTTTTTTTTTT..MMM.PPPPPPPP.ssssssss..ddd.d.sss.sssssssssssssssss.DDDDD
+access, level "warning", flags 10000, 2027-01-01T17:19:02Z
+message "GET /healthz HTTP/1.1"
+  client = "10.244.1.7" address
+  method = "GET" method
+  path = "/healthz" path
+  protocol = "HTTP/1.1" text
+  status = "404" number
+  bytes = "0" number
+  agent = "kube-probe/1.33" text
+  duration = "0.003s" duration from "0.003"
+
+10.244.1.7 - - [01/Jan/2027:17:19:02 +0000] "GET /a HTTP/1.1" 200 12 "-" "curl/8.5.0" 0.120 rt=0.118 uct="0.001" upstream: 10.244.2.9:8080
+AAAAAAAAAA.....TTTTTTTTTTTTTTTTTTTTTTTTTTTT..MMM.PP.ssssssss..ddd.dd.sss.ssssssssssss.DDDDD.kk,ddddd.kkk,sssssss...........AAAAAAAAAAAAAAA
+access, level "info", flags 10000, 2027-01-01T17:19:02Z
+message "GET /a HTTP/1.1"
+  client = "10.244.1.7" address
+  method = "GET" method
+  path = "/a" path
+  protocol = "HTTP/1.1" text
+  status = "200" number
+  bytes = "12" number
+  agent = "curl/8.5.0" text
+  duration = "0.120s" duration from "0.120"
+  rt = "0.118" number
+  uct = "0.001" number
+
+10.42.0.1 - - [01/Jan/2027:17:19:02 +0000] "GET / HTTP/1.1" 302 1234 "-" "say \"hi\"" 12 "web@docker" "http://10.42.0.9:80" 3ms
+AAAAAAAAA.....TTTTTTTTTTTTTTTTTTTTTTTTTTTT..MMM.P.ssssssss..ddd.dddd.sss.ssssssssssss.dd.ssssssssssss.sssssssssssssssssssss.DDD
+access, level "info", flags 10000, 2027-01-01T17:19:02Z
+message "GET / HTTP/1.1"
+  client = "10.42.0.1" address
+  method = "GET" method
+  path = "/" path
+  protocol = "HTTP/1.1" text
+  status = "302" number
+  bytes = "1234" number
+  agent = "say \"hi\"" text from "say \\\"hi\\\""
+  duration = "3ms" duration
+
+2001:db8::1 - - [01/Jan/2027:17:19:02 +0000] "\x16\x03\x01" 400 157 "-" "-"
+AAAAAAAAAAA.....TTTTTTTTTTTTTTTTTTTTTTTTTTTT..ssssssssssss..ddd.ddd.sss.sss
+access, level "warning", flags 10000, 2027-01-01T17:19:02Z
+message "\\x16\\x03\\x01"
+  client = "2001:db8::1" address
+  status = "400" number
+  bytes = "157" number
+
+web-0.example.com - - [01/Jan/2027:17:19:02 +0000] "HEAD / HTTP/1.0" 304 -
+sssssssssssssssss.....TTTTTTTTTTTTTTTTTTTTTTTTTTTT..MMMM.P.ssssssss..ddd..
+access, level "info", flags 10000, 2027-01-01T17:19:02Z
+message "HEAD / HTTP/1.0"
+  client = "web-0.example.com" text
+  method = "HEAD" method
+  path = "/" path
+  protocol = "HTTP/1.0" text
+  status = "304" number
+

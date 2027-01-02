@@ -1,0 +1,5 @@
+I0101 17:19:02.113456       1 reflector.go:351] Caches populated for *v1.Pod from k8s.io/client-go/informers/factory.go:160
+E0101 17:19:02.113456       1 replica_set.go:557] "Unhandled Error" err="sync \"shop/checkout-7d9f6b5c8\" failed with pods is forbidden" logger="UnhandledError" duration="12.5ms"
+W1231 23:59:59.999999   12345 warnings.go:70] v1 ComponentStatus is deprecated in v1.19+
+F0101 17:19:02.113456       1 main.go:39] cannot start: level=debug is not allowed
+I0101 17:19:02.113456       1 trace.go:236] Trace[1298498081]: "List" url:/api/v1/pods,user-agent:kubectl/v1.33.0,client:192.0.2.10 (01-Jan-2027 17:19:01.500) (total time: 612ms):
