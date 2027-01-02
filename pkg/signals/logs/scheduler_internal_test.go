@@ -389,6 +389,14 @@ func startSched(t *testing.T, mutate ...func(*Config)) *schedRig {
 // source adds a source that o opens, and the selection covers it.
 func (r *schedRig) source(id string, o *opener, rank ...int64) SourceRef {
 	r.t.Helper()
+	ref := r.add(id, o, rank...)
+	require.NoError(r.t, r.s.Want(r.t.Context(), ref, true, false))
+	return ref
+}
+
+// add adds a source that o opens, and that no selection covers.
+func (r *schedRig) add(id string, o *opener, rank ...int64) SourceRef {
+	r.t.Helper()
 	r.next++
 	ref := r.next
 	src := Source{
@@ -399,7 +407,6 @@ func (r *schedRig) source(id string, o *opener, rank ...int64) SourceRef {
 		},
 	}
 	require.NoError(r.t, r.s.Add(r.t.Context(), src))
-	require.NoError(r.t, r.s.Want(r.t.Context(), ref, true, false))
 	return ref
 }
 
@@ -679,6 +686,23 @@ func TestARemovedSourceStopsItsReaderAndTheNextOneStarts(t *testing.T) {
 			t.Fatal("the stream of the removed source was not closed")
 		}
 		require.Equal(t, 1, b.opens())
+		require.ErrorIs(t, r.stop(), context.Canceled)
+	})
+}
+
+// The sources of a selection open with the same share, the first of them too.
+func TestTheSourcesThatAreSelectedTogetherShareTheTailBudgetEqually(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := startSched(t, func(c *Config) { c.TailBudget = 1000 })
+		openers, wants := make([]opener, 5), make([]SourceWant, 5)
+		for i := range openers {
+			wants[i] = SourceWant{Ref: r.add("s"+strconv.Itoa(i), &openers[i]), Selected: true, Pinned: false}
+		}
+		require.NoError(t, r.s.Wants(t.Context(), wants))
+		synctest.Wait()
+		for i := range openers {
+			require.EqualValues(t, 200, openers[i].request(0).TailLines, "source %d", i)
+		}
 		require.ErrorIs(t, r.stop(), context.Canceled)
 	})
 }

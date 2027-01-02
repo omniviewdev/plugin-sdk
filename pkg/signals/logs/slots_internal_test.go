@@ -601,21 +601,6 @@ func TestAPinOnAFailedSourceAsksForAnotherTry(t *testing.T) {
 
 // The tail budget.
 
-// The sources of a selection open with the same share, the first of them too.
-func TestTheSourcesThatAreSelectedTogetherShareTheTailBudgetEqually(t *testing.T) {
-	r := newRig(t, func(c *engineConfig) { c.TailBudget = 1000 })
-	wants := make([]SourceWant, 5)
-	for i := range wants {
-		wants[i] = SourceWant{Ref: r.add("s" + strconv.Itoa(i)), Selected: true, Pinned: false}
-	}
-	r.e.want(wants...)
-	starts := r.take()
-	require.Len(t, starts, len(wants))
-	for _, start := range starts {
-		require.Equal(t, int64(200), start.req.TailLines, "source %s", r.ids[start.ref])
-	}
-}
-
 func TestTheTailBudgetGivesEachSourceAtLeast50Lines(t *testing.T) {
 	for _, tc := range []struct {
 		name            string
