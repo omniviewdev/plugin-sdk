@@ -296,9 +296,11 @@ func appendString[S ~string | ~[]byte](dst []byte, src S) ([]byte, bool) {
 	repaired := false
 	dst = append(dst, '"')
 	start := 0
+	run := 0 // how many characters in a row need no look
 	for i := 0; i < len(src); {
 		b := src[i]
 		if b >= utf8.RuneSelf {
+			run = 0
 			// Only the few bytes of one character are made a string, so that it is kept on the stack.
 			n := min(len(src)-i, utf8.UTFMax)
 			r, size := utf8.DecodeRuneInString(string(src[i : i+n]))
@@ -313,12 +315,16 @@ func appendString[S ~string | ~[]byte](dst []byte, src S) ([]byte, bool) {
 		}
 		if b >= ' ' && b != '"' && b != '\\' {
 			i++
+			if run++; run == wordBytes {
+				i += plainJSON(src[i:])
+				run = 0
+			}
 			continue
 		}
 		dst = append(dst, src[start:i]...)
 		dst = appendEscape(dst, b)
 		i++
-		start = i
+		start, run = i, 0
 	}
 	dst = append(dst, src[start:]...)
 	return append(dst, '"'), repaired
