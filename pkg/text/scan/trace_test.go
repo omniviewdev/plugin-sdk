@@ -3,6 +3,7 @@ package scan_test
 import (
 	"bytes"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -55,6 +56,19 @@ func TestALineOfAnotherFormatEndsATrace(t *testing.T) {
 		[]byte(`{"level":"info"}`),
 		[]byte("    at place (/app/orders.js:42:9)"),
 	}))
+}
+
+// A line of code or a message may look like another format.
+func TestALineOfATraceMayLookLikeAnyFormat(t *testing.T) {
+	for _, lines := range []string{
+		"Traceback (most recent call last):\n  File \"a.py\", line 1, in f\n    {\"key\": null}\n" +
+			"NameError: name 'null' is not defined",
+		"panic: user=alice action=pay\n\ngoroutine 1 [running]:\nmain.main()\n\t/app/main.go:7 +0x1d",
+		"main.rb:4:in 'foo': " + strings.Repeat("no ", 2_000) + "(RuntimeError)\n\tfrom main.rb:7:in '<main>'",
+	} {
+		split := bytes.Split([]byte(lines), []byte("\n"))
+		require.Equal(t, []int{len(split)}, fold(split), "%.60s", lines)
+	}
 }
 
 func TestALineThatOnlyLooksLikeTheStartOfATraceIsOnItsOwn(t *testing.T) {

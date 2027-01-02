@@ -7,9 +7,6 @@ import (
 	"github.com/JohanLindvall/multiline/patterns"
 )
 
-// maxTraceLine is how much of a line is looked at. What makes it a part of a trace stands at its start.
-const maxTraceLine = 4 << 10
-
 // Traces finds the lines of one log that belong to one entry: the stack traces of Go, Java, .NET, Node.js, Python,
 // Ruby, Rust, PHP and Elixir. It holds no line and holds none back, so a view shows each line when it comes and folds
 // it later. It is not safe for concurrent use.
@@ -29,13 +26,14 @@ var traceShapes = sync.OnceValue(func() *patterns.StateMachine { return patterns
 // and those right before it: 1 is a line on its own. A line that may belong to a trace is on its own until a later
 // line proves that it does, and the count of that one includes it.
 func (t *Traces) Add(line []byte, r *Record) int {
-	// A line of a trace may look like logfmt when it is a line of code, and no trace begins with one.
-	if r.Format != Plain && (r.Format != Logfmt || t.active == nil) {
-		t.active = nil
+	// A line inside a trace may look like any format, as a line of code does. A trace begins with free text, and its
+	// message may make that look like logfmt.
+	begins := r.Format == Plain || r.Format == Logfmt
+	if !begins && t.active == nil {
 		return 1
 	}
 	text := r.Readable(line)
-	text = text[:min(len(text), maxTraceLine)]
+	text = text[:min(len(text), MaxLine)]
 	shapes, accepted := traceShapes(), -1
 	// A match reads the text and keeps nothing of it.
 	s := unsafe.String(unsafe.SliceData(text), len(text))
@@ -43,7 +41,9 @@ func (t *Traces) Add(line []byte, r *Record) int {
 		t.active, accepted = shapes.Step(s, t.active)
 	}
 	if t.active == nil {
-		t.active, _ = shapes.Step(s, []int{0})
+		if begins {
+			t.active, _ = shapes.Step(s, []int{0})
+		}
 		t.lines = 1
 		return 1
 	}
