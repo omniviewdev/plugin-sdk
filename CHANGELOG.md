@@ -3,6 +3,27 @@
 The contract changes of each release of the SDK, from the snapshots of its surfaces (pkg/contract/snapshots).
 Written by hack/release.sh; do not edit a section by hand.
 
+## v0.90.0 - 2027-01-02
+
+### Contract changes
+
+- `sdk/signals@1`: revision 8 → 9, 2 items added
+
+## Notes for plugin authors: v0.90.0
+
+Nothing has to change in a plugin.
+
+- **A read of rows may select its sources.** `RowsRead.Selection` asks for the lines of one container or any other
+  sources, as a live session can. A logs signal says that it takes one with `Descriptor.SelectsRows`; a provider that
+  answers with `logs.Service.Query` only has to set it. A host sends a selection only to a signal that says so. (#391)
+- **A log of several sources opens with an equal share of each.** The first sources took most of the first lines. The
+  line that says that a source failed is in words now, such as `failed: access was denied`, and a test that compares it
+  needs them. (#393)
+- **Long lines cost less.** A line of 4 KB goes through a session in about 40% less time. (#392)
+- **Text of logs is read by one package.** `pkg/text/scan` finds the format of a line (JSON, logfmt, klog, access logs),
+  its level, time, message and fields, and the places to color. `pkg/text/query` parses and runs a search such as
+  `level:error status:>=500`. No part of the SDK calls them yet. (#390, #394)
+
 ## v0.89.0 - 2026-12-31
 
 ### Contract changes
