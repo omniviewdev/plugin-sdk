@@ -124,7 +124,11 @@ func previewFromProto(m *signalspb.PreviewRequest) (*PreviewRequest, *Error) {
 	if err != nil {
 		return nil, err
 	}
-	out := &PreviewRequest{Datasource: m.GetDatasource(), Subject: subject, Window: readWindowFromProto(m.GetWindow())}
+	window, err := readWindowFromProto(m.GetWindow())
+	if err != nil {
+		return nil, err
+	}
+	out := &PreviewRequest{Datasource: m.GetDatasource(), Subject: subject, Window: window}
 	if recipe != nil {
 		out.Recipe = *recipe
 	}

@@ -218,6 +218,24 @@ func overTheLimit(r signals.QueryRequest) signals.Frame {
 	return rowsFrame("line", times...)
 }
 
+// ignoresTheSelection says that its logs select rows, and answers with the same line whatever is selected.
+type ignoresTheSelection struct{ base }
+
+func (p ignoresTheSelection) Describe(ctx context.Context, r signals.DescribeRequest) (signals.Catalog, error) {
+	c, err := p.base.Describe(ctx, r)
+	for i := range c.Descriptors {
+		c.Descriptors[i].SelectsRows = c.Descriptors[i].Kind == signals.KindLogs
+	}
+	return c, err
+}
+
+func (p ignoresTheSelection) Query(ctx context.Context, r signals.QueryRequest) (signals.QueryResponse, error) {
+	if r.Window.Rows != nil {
+		return signals.QueryResponse{Frames: []signals.Frame{rowsFrame("line", at-step)}}, nil
+	}
+	return p.base.Query(ctx, r)
+}
+
 // escapeInBody is a read of rows with a line whose body holds a title escape, which the body rule refuses.
 func escapeInBody(signals.QueryRequest) signals.Frame {
 	f := rowsFrame("0123456789", at-step)

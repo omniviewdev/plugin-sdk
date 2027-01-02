@@ -116,6 +116,7 @@ func descriptorToProto(d *Descriptor) *signalspb.SignalDescriptor {
 		RangeReuse:     d.RangeReuse,
 		RangeToCurrent: d.RangeToCurrent,
 		Stream:         d.Stream,
+		SelectsRows:    d.SelectsRows,
 	}
 	if d.Recipe != nil {
 		out.Recipe = recipeToProto(d.Recipe)
@@ -229,6 +230,7 @@ func descriptorFromProto(out *Descriptor, m *signalspb.SignalDescriptor) *Error 
 		Recipe:         recipe,
 		Dimensions:     dimensions,
 		Options:        options,
+		SelectsRows:    m.GetSelectsRows(),
 	}
 	return nil
 }

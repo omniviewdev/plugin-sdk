@@ -936,7 +936,9 @@ type SignalDescriptor struct {
 	// The labels of a source that a view of a logs signal may group and filter by, in order.
 	Dimensions []*SignalDimension `protobuf:"bytes,12,rep,name=dimensions,proto3" json:"dimensions,omitempty"`
 	// The options that a view of a logs signal may offer: at most one of each kind.
-	Options       []*SignalLogOption `protobuf:"bytes,13,rep,name=options,proto3" json:"options,omitempty"`
+	Options []*SignalLogOption `protobuf:"bytes,13,rep,name=options,proto3" json:"options,omitempty"`
+	// True when a read of the rows of a logs signal takes a selection of the sources.
+	SelectsRows   bool `protobuf:"varint,14,opt,name=selects_rows,json=selectsRows,proto3" json:"selects_rows,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1060,6 +1062,13 @@ func (x *SignalDescriptor) GetOptions() []*SignalLogOption {
 		return x.Options
 	}
 	return nil
+}
+
+func (x *SignalDescriptor) GetSelectsRows() bool {
+	if x != nil {
+		return x.SelectsRows
+	}
+	return false
 }
 
 type SignalDimension struct {
@@ -1706,12 +1715,15 @@ func (x *CurrentRead) GetMaxSampleAgeNs() int64 {
 }
 
 type RowsRead struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Since         int64                  `protobuf:"zigzag64,1,opt,name=since,proto3" json:"since,omitempty"`
-	Until         int64                  `protobuf:"zigzag64,2,opt,name=until,proto3" json:"until,omitempty"`
-	Limit         int64                  `protobuf:"varint,3,opt,name=limit,proto3" json:"limit,omitempty"`
-	Cursor        string                 `protobuf:"bytes,4,opt,name=cursor,proto3" json:"cursor,omitempty"`
-	Order         Order                  `protobuf:"varint,5,opt,name=order,proto3,enum=omniview.sdk.signals.v1.Order" json:"order,omitempty"`
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	Since  int64                  `protobuf:"zigzag64,1,opt,name=since,proto3" json:"since,omitempty"`
+	Until  int64                  `protobuf:"zigzag64,2,opt,name=until,proto3" json:"until,omitempty"`
+	Limit  int64                  `protobuf:"varint,3,opt,name=limit,proto3" json:"limit,omitempty"`
+	Cursor string                 `protobuf:"bytes,4,opt,name=cursor,proto3" json:"cursor,omitempty"`
+	Order  Order                  `protobuf:"varint,5,opt,name=order,proto3,enum=omniview.sdk.signals.v1.Order" json:"order,omitempty"`
+	// The sources of a logs signal to read, and the default ones when it is absent. It is sent only to a plugin whose
+	// catalog has a signal that selects rows.
+	Selection     *Selection `protobuf:"bytes,6,opt,name=selection,proto3" json:"selection,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1779,6 +1791,13 @@ func (x *RowsRead) GetOrder() Order {
 		return x.Order
 	}
 	return Order_ORDER_UNSPECIFIED
+}
+
+func (x *RowsRead) GetSelection() *Selection {
+	if x != nil {
+		return x.Selection
+	}
+	return nil
 }
 
 type QueryResponse struct {
@@ -5870,7 +5889,7 @@ const file_proto_v1_signals_signals_proto_rawDesc = "" +
 	"\x06source\x18\x02 \x01(\v2\x1f.omniview.sdk.signals.v1.SourceR\x06source\x12\x1f\n" +
 	"\vrange_reuse\x18\x03 \x01(\bR\n" +
 	"rangeReuse\x12(\n" +
-	"\x10range_to_current\x18\x04 \x01(\bR\x0erangeToCurrent\"\xca\x04\n" +
+	"\x10range_to_current\x18\x04 \x01(\bR\x0erangeToCurrent\"\xed\x04\n" +
 	"\x10SignalDescriptor\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x121\n" +
 	"\x04kind\x18\x02 \x01(\x0e2\x1d.omniview.sdk.signals.v1.KindR\x04kind\x12\x12\n" +
@@ -5888,7 +5907,8 @@ const file_proto_v1_signals_signals_proto_rawDesc = "" +
 	"\n" +
 	"dimensions\x18\f \x03(\v2(.omniview.sdk.signals.v1.SignalDimensionR\n" +
 	"dimensions\x12B\n" +
-	"\aoptions\x18\r \x03(\v2(.omniview.sdk.signals.v1.SignalLogOptionR\aoptions\"9\n" +
+	"\aoptions\x18\r \x03(\v2(.omniview.sdk.signals.v1.SignalLogOptionR\aoptions\x12!\n" +
+	"\fselects_rows\x18\x0e \x01(\bR\vselectsRows\"9\n" +
 	"\x0fSignalDimension\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05label\x18\x02 \x01(\tR\x05label\"c\n" +
@@ -5938,13 +5958,14 @@ const file_proto_v1_signals_signals_proto_rawDesc = "" +
 	"\x04read\"H\n" +
 	"\vCurrentRead\x12\x0e\n" +
 	"\x02at\x18\x01 \x01(\x12R\x02at\x12)\n" +
-	"\x11max_sample_age_ns\x18\x02 \x01(\x03R\x0emaxSampleAgeNs\"\x9a\x01\n" +
+	"\x11max_sample_age_ns\x18\x02 \x01(\x03R\x0emaxSampleAgeNs\"\xdc\x01\n" +
 	"\bRowsRead\x12\x14\n" +
 	"\x05since\x18\x01 \x01(\x12R\x05since\x12\x14\n" +
 	"\x05until\x18\x02 \x01(\x12R\x05until\x12\x14\n" +
 	"\x05limit\x18\x03 \x01(\x03R\x05limit\x12\x16\n" +
 	"\x06cursor\x18\x04 \x01(\tR\x06cursor\x124\n" +
-	"\x05order\x18\x05 \x01(\x0e2\x1e.omniview.sdk.signals.v1.OrderR\x05order\"h\n" +
+	"\x05order\x18\x05 \x01(\x0e2\x1e.omniview.sdk.signals.v1.OrderR\x05order\x12@\n" +
+	"\tselection\x18\x06 \x01(\v2\".omniview.sdk.signals.v1.SelectionR\tselection\"h\n" +
 	"\rQueryResponse\x126\n" +
 	"\x06frames\x18\x01 \x03(\v2\x1e.omniview.sdk.signals.v1.FrameR\x06frames\x12\x1f\n" +
 	"\vnext_cursor\x18\x02 \x01(\tR\n" +
@@ -6468,100 +6489,101 @@ var file_proto_v1_signals_signals_proto_depIdxs = []int32{
 	85,  // 17: omniview.sdk.signals.v1.ReadWindow.range:type_name -> omniview.sdk.signals.v1.Window
 	26,  // 18: omniview.sdk.signals.v1.ReadWindow.rows:type_name -> omniview.sdk.signals.v1.RowsRead
 	0,   // 19: omniview.sdk.signals.v1.RowsRead.order:type_name -> omniview.sdk.signals.v1.Order
-	86,  // 20: omniview.sdk.signals.v1.QueryResponse.frames:type_name -> omniview.sdk.signals.v1.Frame
-	23,  // 21: omniview.sdk.signals.v1.OpenRequest.origin:type_name -> omniview.sdk.signals.v1.QuerySubject
-	29,  // 22: omniview.sdk.signals.v1.OpenRequest.selection:type_name -> omniview.sdk.signals.v1.Selection
-	30,  // 23: omniview.sdk.signals.v1.Selection.rules:type_name -> omniview.sdk.signals.v1.SourceRule
-	31,  // 24: omniview.sdk.signals.v1.SourceRule.where:type_name -> omniview.sdk.signals.v1.DimensionFilter
-	31,  // 25: omniview.sdk.signals.v1.SourcesRequest.where:type_name -> omniview.sdk.signals.v1.DimensionFilter
-	1,   // 26: omniview.sdk.signals.v1.SourcesRequest.states:type_name -> omniview.sdk.signals.v1.SourceState
-	87,  // 27: omniview.sdk.signals.v1.SourceInfo.labels:type_name -> omniview.sdk.signals.v1.Label
-	1,   // 28: omniview.sdk.signals.v1.SourceInfo.state:type_name -> omniview.sdk.signals.v1.SourceState
-	2,   // 29: omniview.sdk.signals.v1.SourceInfo.waiting_reason:type_name -> omniview.sdk.signals.v1.WaitingReason
-	35,  // 30: omniview.sdk.signals.v1.SourcePage.sources:type_name -> omniview.sdk.signals.v1.SourceInfo
-	38,  // 31: omniview.sdk.signals.v1.SourcePage.facets:type_name -> omniview.sdk.signals.v1.Facet
-	39,  // 32: omniview.sdk.signals.v1.Facet.values:type_name -> omniview.sdk.signals.v1.FacetValue
-	39,  // 33: omniview.sdk.signals.v1.FacetValuePage.values:type_name -> omniview.sdk.signals.v1.FacetValue
-	3,   // 34: omniview.sdk.signals.v1.SessionEvent.kind:type_name -> omniview.sdk.signals.v1.SessionEventKind
-	35,  // 35: omniview.sdk.signals.v1.SessionEvent.source:type_name -> omniview.sdk.signals.v1.SourceInfo
-	36,  // 36: omniview.sdk.signals.v1.SessionEvent.summary:type_name -> omniview.sdk.signals.v1.Summary
-	4,   // 37: omniview.sdk.signals.v1.SessionEvent.cause:type_name -> omniview.sdk.signals.v1.EndCause
-	41,  // 38: omniview.sdk.signals.v1.SessionEvent.retired:type_name -> omniview.sdk.signals.v1.Retirement
-	28,  // 39: omniview.sdk.signals.v1.OpenInput.open:type_name -> omniview.sdk.signals.v1.OpenRequest
-	45,  // 40: omniview.sdk.signals.v1.OpenInput.ack:type_name -> omniview.sdk.signals.v1.Ack
-	47,  // 41: omniview.sdk.signals.v1.OpenInput.update:type_name -> omniview.sdk.signals.v1.UpdateInput
-	48,  // 42: omniview.sdk.signals.v1.OpenInput.list_sources:type_name -> omniview.sdk.signals.v1.ListSourcesInput
-	49,  // 43: omniview.sdk.signals.v1.OpenInput.list_facet_values:type_name -> omniview.sdk.signals.v1.ListFacetValuesInput
-	46,  // 44: omniview.sdk.signals.v1.OpenInput.close:type_name -> omniview.sdk.signals.v1.Close
-	29,  // 45: omniview.sdk.signals.v1.UpdateInput.selection:type_name -> omniview.sdk.signals.v1.Selection
-	33,  // 46: omniview.sdk.signals.v1.ListSourcesInput.request:type_name -> omniview.sdk.signals.v1.SourcesRequest
-	34,  // 47: omniview.sdk.signals.v1.ListFacetValuesInput.request:type_name -> omniview.sdk.signals.v1.FacetValuesRequest
-	51,  // 48: omniview.sdk.signals.v1.OpenOutput.opened:type_name -> omniview.sdk.signals.v1.Opened
-	43,  // 49: omniview.sdk.signals.v1.OpenOutput.refused:type_name -> omniview.sdk.signals.v1.Failure
-	86,  // 50: omniview.sdk.signals.v1.OpenOutput.frame:type_name -> omniview.sdk.signals.v1.Frame
-	42,  // 51: omniview.sdk.signals.v1.OpenOutput.event:type_name -> omniview.sdk.signals.v1.SessionEvent
-	79,  // 52: omniview.sdk.signals.v1.OpenOutput.update:type_name -> omniview.sdk.signals.v1.UpdateOutput
-	80,  // 53: omniview.sdk.signals.v1.OpenOutput.list_sources:type_name -> omniview.sdk.signals.v1.ListSourcesOutput
-	81,  // 54: omniview.sdk.signals.v1.OpenOutput.list_facet_values:type_name -> omniview.sdk.signals.v1.ListFacetValuesOutput
-	53,  // 55: omniview.sdk.signals.v1.ConfigureRequest.settings:type_name -> omniview.sdk.signals.v1.ReadSettings
-	54,  // 56: omniview.sdk.signals.v1.ConfigureRequest.list:type_name -> omniview.sdk.signals.v1.ListDatasources
-	56,  // 57: omniview.sdk.signals.v1.ConfigureRequest.save:type_name -> omniview.sdk.signals.v1.Datasource
-	55,  // 58: omniview.sdk.signals.v1.ConfigureRequest.delete:type_name -> omniview.sdk.signals.v1.DeleteDatasource
-	56,  // 59: omniview.sdk.signals.v1.ConfigureRequest.test:type_name -> omniview.sdk.signals.v1.Datasource
-	58,  // 60: omniview.sdk.signals.v1.ConfigureRequest.discover:type_name -> omniview.sdk.signals.v1.DiscoverRequest
-	59,  // 61: omniview.sdk.signals.v1.ConfigureRequest.preview:type_name -> omniview.sdk.signals.v1.PreviewRequest
-	57,  // 62: omniview.sdk.signals.v1.Datasource.values:type_name -> omniview.sdk.signals.v1.SettingValue
-	87,  // 63: omniview.sdk.signals.v1.DiscoverRequest.matchers:type_name -> omniview.sdk.signals.v1.Label
-	20,  // 64: omniview.sdk.signals.v1.PreviewRequest.recipe:type_name -> omniview.sdk.signals.v1.Recipe
-	23,  // 65: omniview.sdk.signals.v1.PreviewRequest.subject:type_name -> omniview.sdk.signals.v1.QuerySubject
-	24,  // 66: omniview.sdk.signals.v1.PreviewRequest.window:type_name -> omniview.sdk.signals.v1.ReadWindow
-	61,  // 67: omniview.sdk.signals.v1.ConfigureResponse.settings:type_name -> omniview.sdk.signals.v1.SettingsForm
-	66,  // 68: omniview.sdk.signals.v1.ConfigureResponse.list:type_name -> omniview.sdk.signals.v1.DatasourceList
-	56,  // 69: omniview.sdk.signals.v1.ConfigureResponse.saved:type_name -> omniview.sdk.signals.v1.Datasource
-	67,  // 70: omniview.sdk.signals.v1.ConfigureResponse.deleted:type_name -> omniview.sdk.signals.v1.Deleted
-	68,  // 71: omniview.sdk.signals.v1.ConfigureResponse.test:type_name -> omniview.sdk.signals.v1.TestResult
-	78,  // 72: omniview.sdk.signals.v1.ConfigureResponse.discover:type_name -> omniview.sdk.signals.v1.DiscoverResult
-	27,  // 73: omniview.sdk.signals.v1.ConfigureResponse.preview:type_name -> omniview.sdk.signals.v1.QueryResponse
-	65,  // 74: omniview.sdk.signals.v1.SettingsForm.fields:type_name -> omniview.sdk.signals.v1.SettingField
-	64,  // 75: omniview.sdk.signals.v1.SettingsForm.credential_slots:type_name -> omniview.sdk.signals.v1.CredentialSlot
-	62,  // 76: omniview.sdk.signals.v1.SettingsForm.types:type_name -> omniview.sdk.signals.v1.SourceType
-	83,  // 77: omniview.sdk.signals.v1.SourceType.kinds:type_name -> omniview.sdk.signals.v1.Kind
-	63,  // 78: omniview.sdk.signals.v1.SourceType.fields:type_name -> omniview.sdk.signals.v1.SourceField
-	6,   // 79: omniview.sdk.signals.v1.SettingField.type:type_name -> omniview.sdk.signals.v1.SettingType
-	56,  // 80: omniview.sdk.signals.v1.DatasourceList.datasources:type_name -> omniview.sdk.signals.v1.Datasource
-	77,  // 81: omniview.sdk.signals.v1.TestResult.issues:type_name -> omniview.sdk.signals.v1.SettingIssue
-	71,  // 82: omniview.sdk.signals.v1.TestResult.checks:type_name -> omniview.sdk.signals.v1.TestCheck
-	72,  // 83: omniview.sdk.signals.v1.TestResult.sample:type_name -> omniview.sdk.signals.v1.TestSample
-	69,  // 84: omniview.sdk.signals.v1.TestResult.choices:type_name -> omniview.sdk.signals.v1.TestChoices
-	70,  // 85: omniview.sdk.signals.v1.TestChoices.choices:type_name -> omniview.sdk.signals.v1.TestChoice
-	8,   // 86: omniview.sdk.signals.v1.TestCheck.step:type_name -> omniview.sdk.signals.v1.CheckStep
-	9,   // 87: omniview.sdk.signals.v1.TestCheck.result:type_name -> omniview.sdk.signals.v1.CheckResult
-	10,  // 88: omniview.sdk.signals.v1.TestCheck.reason:type_name -> omniview.sdk.signals.v1.CheckReason
-	73,  // 89: omniview.sdk.signals.v1.TestSample.points:type_name -> omniview.sdk.signals.v1.SamplePoint
-	76,  // 90: omniview.sdk.signals.v1.FindSourcesResponse.sources:type_name -> omniview.sdk.signals.v1.FoundSource
-	11,  // 91: omniview.sdk.signals.v1.FoundSource.reach:type_name -> omniview.sdk.signals.v1.FoundReach
-	7,   // 92: omniview.sdk.signals.v1.SettingIssue.code:type_name -> omniview.sdk.signals.v1.SettingIssueCode
-	32,  // 93: omniview.sdk.signals.v1.UpdateOutput.applied:type_name -> omniview.sdk.signals.v1.SelectionResult
-	43,  // 94: omniview.sdk.signals.v1.UpdateOutput.failed:type_name -> omniview.sdk.signals.v1.Failure
-	37,  // 95: omniview.sdk.signals.v1.ListSourcesOutput.page:type_name -> omniview.sdk.signals.v1.SourcePage
-	43,  // 96: omniview.sdk.signals.v1.ListSourcesOutput.failed:type_name -> omniview.sdk.signals.v1.Failure
-	40,  // 97: omniview.sdk.signals.v1.ListFacetValuesOutput.page:type_name -> omniview.sdk.signals.v1.FacetValuePage
-	43,  // 98: omniview.sdk.signals.v1.ListFacetValuesOutput.failed:type_name -> omniview.sdk.signals.v1.Failure
-	12,  // 99: omniview.sdk.signals.v1.SignalsPlugin.Describe:input_type -> omniview.sdk.signals.v1.DescribeRequest
-	22,  // 100: omniview.sdk.signals.v1.SignalsPlugin.Query:input_type -> omniview.sdk.signals.v1.QueryRequest
-	44,  // 101: omniview.sdk.signals.v1.SignalsPlugin.Open:input_type -> omniview.sdk.signals.v1.OpenInput
-	52,  // 102: omniview.sdk.signals.v1.SignalsPlugin.Configure:input_type -> omniview.sdk.signals.v1.ConfigureRequest
-	74,  // 103: omniview.sdk.signals.v1.SignalsPlugin.FindSources:input_type -> omniview.sdk.signals.v1.FindSourcesRequest
-	13,  // 104: omniview.sdk.signals.v1.SignalsPlugin.Describe:output_type -> omniview.sdk.signals.v1.Catalog
-	27,  // 105: omniview.sdk.signals.v1.SignalsPlugin.Query:output_type -> omniview.sdk.signals.v1.QueryResponse
-	50,  // 106: omniview.sdk.signals.v1.SignalsPlugin.Open:output_type -> omniview.sdk.signals.v1.OpenOutput
-	60,  // 107: omniview.sdk.signals.v1.SignalsPlugin.Configure:output_type -> omniview.sdk.signals.v1.ConfigureResponse
-	75,  // 108: omniview.sdk.signals.v1.SignalsPlugin.FindSources:output_type -> omniview.sdk.signals.v1.FindSourcesResponse
-	104, // [104:109] is the sub-list for method output_type
-	99,  // [99:104] is the sub-list for method input_type
-	99,  // [99:99] is the sub-list for extension type_name
-	99,  // [99:99] is the sub-list for extension extendee
-	0,   // [0:99] is the sub-list for field type_name
+	29,  // 20: omniview.sdk.signals.v1.RowsRead.selection:type_name -> omniview.sdk.signals.v1.Selection
+	86,  // 21: omniview.sdk.signals.v1.QueryResponse.frames:type_name -> omniview.sdk.signals.v1.Frame
+	23,  // 22: omniview.sdk.signals.v1.OpenRequest.origin:type_name -> omniview.sdk.signals.v1.QuerySubject
+	29,  // 23: omniview.sdk.signals.v1.OpenRequest.selection:type_name -> omniview.sdk.signals.v1.Selection
+	30,  // 24: omniview.sdk.signals.v1.Selection.rules:type_name -> omniview.sdk.signals.v1.SourceRule
+	31,  // 25: omniview.sdk.signals.v1.SourceRule.where:type_name -> omniview.sdk.signals.v1.DimensionFilter
+	31,  // 26: omniview.sdk.signals.v1.SourcesRequest.where:type_name -> omniview.sdk.signals.v1.DimensionFilter
+	1,   // 27: omniview.sdk.signals.v1.SourcesRequest.states:type_name -> omniview.sdk.signals.v1.SourceState
+	87,  // 28: omniview.sdk.signals.v1.SourceInfo.labels:type_name -> omniview.sdk.signals.v1.Label
+	1,   // 29: omniview.sdk.signals.v1.SourceInfo.state:type_name -> omniview.sdk.signals.v1.SourceState
+	2,   // 30: omniview.sdk.signals.v1.SourceInfo.waiting_reason:type_name -> omniview.sdk.signals.v1.WaitingReason
+	35,  // 31: omniview.sdk.signals.v1.SourcePage.sources:type_name -> omniview.sdk.signals.v1.SourceInfo
+	38,  // 32: omniview.sdk.signals.v1.SourcePage.facets:type_name -> omniview.sdk.signals.v1.Facet
+	39,  // 33: omniview.sdk.signals.v1.Facet.values:type_name -> omniview.sdk.signals.v1.FacetValue
+	39,  // 34: omniview.sdk.signals.v1.FacetValuePage.values:type_name -> omniview.sdk.signals.v1.FacetValue
+	3,   // 35: omniview.sdk.signals.v1.SessionEvent.kind:type_name -> omniview.sdk.signals.v1.SessionEventKind
+	35,  // 36: omniview.sdk.signals.v1.SessionEvent.source:type_name -> omniview.sdk.signals.v1.SourceInfo
+	36,  // 37: omniview.sdk.signals.v1.SessionEvent.summary:type_name -> omniview.sdk.signals.v1.Summary
+	4,   // 38: omniview.sdk.signals.v1.SessionEvent.cause:type_name -> omniview.sdk.signals.v1.EndCause
+	41,  // 39: omniview.sdk.signals.v1.SessionEvent.retired:type_name -> omniview.sdk.signals.v1.Retirement
+	28,  // 40: omniview.sdk.signals.v1.OpenInput.open:type_name -> omniview.sdk.signals.v1.OpenRequest
+	45,  // 41: omniview.sdk.signals.v1.OpenInput.ack:type_name -> omniview.sdk.signals.v1.Ack
+	47,  // 42: omniview.sdk.signals.v1.OpenInput.update:type_name -> omniview.sdk.signals.v1.UpdateInput
+	48,  // 43: omniview.sdk.signals.v1.OpenInput.list_sources:type_name -> omniview.sdk.signals.v1.ListSourcesInput
+	49,  // 44: omniview.sdk.signals.v1.OpenInput.list_facet_values:type_name -> omniview.sdk.signals.v1.ListFacetValuesInput
+	46,  // 45: omniview.sdk.signals.v1.OpenInput.close:type_name -> omniview.sdk.signals.v1.Close
+	29,  // 46: omniview.sdk.signals.v1.UpdateInput.selection:type_name -> omniview.sdk.signals.v1.Selection
+	33,  // 47: omniview.sdk.signals.v1.ListSourcesInput.request:type_name -> omniview.sdk.signals.v1.SourcesRequest
+	34,  // 48: omniview.sdk.signals.v1.ListFacetValuesInput.request:type_name -> omniview.sdk.signals.v1.FacetValuesRequest
+	51,  // 49: omniview.sdk.signals.v1.OpenOutput.opened:type_name -> omniview.sdk.signals.v1.Opened
+	43,  // 50: omniview.sdk.signals.v1.OpenOutput.refused:type_name -> omniview.sdk.signals.v1.Failure
+	86,  // 51: omniview.sdk.signals.v1.OpenOutput.frame:type_name -> omniview.sdk.signals.v1.Frame
+	42,  // 52: omniview.sdk.signals.v1.OpenOutput.event:type_name -> omniview.sdk.signals.v1.SessionEvent
+	79,  // 53: omniview.sdk.signals.v1.OpenOutput.update:type_name -> omniview.sdk.signals.v1.UpdateOutput
+	80,  // 54: omniview.sdk.signals.v1.OpenOutput.list_sources:type_name -> omniview.sdk.signals.v1.ListSourcesOutput
+	81,  // 55: omniview.sdk.signals.v1.OpenOutput.list_facet_values:type_name -> omniview.sdk.signals.v1.ListFacetValuesOutput
+	53,  // 56: omniview.sdk.signals.v1.ConfigureRequest.settings:type_name -> omniview.sdk.signals.v1.ReadSettings
+	54,  // 57: omniview.sdk.signals.v1.ConfigureRequest.list:type_name -> omniview.sdk.signals.v1.ListDatasources
+	56,  // 58: omniview.sdk.signals.v1.ConfigureRequest.save:type_name -> omniview.sdk.signals.v1.Datasource
+	55,  // 59: omniview.sdk.signals.v1.ConfigureRequest.delete:type_name -> omniview.sdk.signals.v1.DeleteDatasource
+	56,  // 60: omniview.sdk.signals.v1.ConfigureRequest.test:type_name -> omniview.sdk.signals.v1.Datasource
+	58,  // 61: omniview.sdk.signals.v1.ConfigureRequest.discover:type_name -> omniview.sdk.signals.v1.DiscoverRequest
+	59,  // 62: omniview.sdk.signals.v1.ConfigureRequest.preview:type_name -> omniview.sdk.signals.v1.PreviewRequest
+	57,  // 63: omniview.sdk.signals.v1.Datasource.values:type_name -> omniview.sdk.signals.v1.SettingValue
+	87,  // 64: omniview.sdk.signals.v1.DiscoverRequest.matchers:type_name -> omniview.sdk.signals.v1.Label
+	20,  // 65: omniview.sdk.signals.v1.PreviewRequest.recipe:type_name -> omniview.sdk.signals.v1.Recipe
+	23,  // 66: omniview.sdk.signals.v1.PreviewRequest.subject:type_name -> omniview.sdk.signals.v1.QuerySubject
+	24,  // 67: omniview.sdk.signals.v1.PreviewRequest.window:type_name -> omniview.sdk.signals.v1.ReadWindow
+	61,  // 68: omniview.sdk.signals.v1.ConfigureResponse.settings:type_name -> omniview.sdk.signals.v1.SettingsForm
+	66,  // 69: omniview.sdk.signals.v1.ConfigureResponse.list:type_name -> omniview.sdk.signals.v1.DatasourceList
+	56,  // 70: omniview.sdk.signals.v1.ConfigureResponse.saved:type_name -> omniview.sdk.signals.v1.Datasource
+	67,  // 71: omniview.sdk.signals.v1.ConfigureResponse.deleted:type_name -> omniview.sdk.signals.v1.Deleted
+	68,  // 72: omniview.sdk.signals.v1.ConfigureResponse.test:type_name -> omniview.sdk.signals.v1.TestResult
+	78,  // 73: omniview.sdk.signals.v1.ConfigureResponse.discover:type_name -> omniview.sdk.signals.v1.DiscoverResult
+	27,  // 74: omniview.sdk.signals.v1.ConfigureResponse.preview:type_name -> omniview.sdk.signals.v1.QueryResponse
+	65,  // 75: omniview.sdk.signals.v1.SettingsForm.fields:type_name -> omniview.sdk.signals.v1.SettingField
+	64,  // 76: omniview.sdk.signals.v1.SettingsForm.credential_slots:type_name -> omniview.sdk.signals.v1.CredentialSlot
+	62,  // 77: omniview.sdk.signals.v1.SettingsForm.types:type_name -> omniview.sdk.signals.v1.SourceType
+	83,  // 78: omniview.sdk.signals.v1.SourceType.kinds:type_name -> omniview.sdk.signals.v1.Kind
+	63,  // 79: omniview.sdk.signals.v1.SourceType.fields:type_name -> omniview.sdk.signals.v1.SourceField
+	6,   // 80: omniview.sdk.signals.v1.SettingField.type:type_name -> omniview.sdk.signals.v1.SettingType
+	56,  // 81: omniview.sdk.signals.v1.DatasourceList.datasources:type_name -> omniview.sdk.signals.v1.Datasource
+	77,  // 82: omniview.sdk.signals.v1.TestResult.issues:type_name -> omniview.sdk.signals.v1.SettingIssue
+	71,  // 83: omniview.sdk.signals.v1.TestResult.checks:type_name -> omniview.sdk.signals.v1.TestCheck
+	72,  // 84: omniview.sdk.signals.v1.TestResult.sample:type_name -> omniview.sdk.signals.v1.TestSample
+	69,  // 85: omniview.sdk.signals.v1.TestResult.choices:type_name -> omniview.sdk.signals.v1.TestChoices
+	70,  // 86: omniview.sdk.signals.v1.TestChoices.choices:type_name -> omniview.sdk.signals.v1.TestChoice
+	8,   // 87: omniview.sdk.signals.v1.TestCheck.step:type_name -> omniview.sdk.signals.v1.CheckStep
+	9,   // 88: omniview.sdk.signals.v1.TestCheck.result:type_name -> omniview.sdk.signals.v1.CheckResult
+	10,  // 89: omniview.sdk.signals.v1.TestCheck.reason:type_name -> omniview.sdk.signals.v1.CheckReason
+	73,  // 90: omniview.sdk.signals.v1.TestSample.points:type_name -> omniview.sdk.signals.v1.SamplePoint
+	76,  // 91: omniview.sdk.signals.v1.FindSourcesResponse.sources:type_name -> omniview.sdk.signals.v1.FoundSource
+	11,  // 92: omniview.sdk.signals.v1.FoundSource.reach:type_name -> omniview.sdk.signals.v1.FoundReach
+	7,   // 93: omniview.sdk.signals.v1.SettingIssue.code:type_name -> omniview.sdk.signals.v1.SettingIssueCode
+	32,  // 94: omniview.sdk.signals.v1.UpdateOutput.applied:type_name -> omniview.sdk.signals.v1.SelectionResult
+	43,  // 95: omniview.sdk.signals.v1.UpdateOutput.failed:type_name -> omniview.sdk.signals.v1.Failure
+	37,  // 96: omniview.sdk.signals.v1.ListSourcesOutput.page:type_name -> omniview.sdk.signals.v1.SourcePage
+	43,  // 97: omniview.sdk.signals.v1.ListSourcesOutput.failed:type_name -> omniview.sdk.signals.v1.Failure
+	40,  // 98: omniview.sdk.signals.v1.ListFacetValuesOutput.page:type_name -> omniview.sdk.signals.v1.FacetValuePage
+	43,  // 99: omniview.sdk.signals.v1.ListFacetValuesOutput.failed:type_name -> omniview.sdk.signals.v1.Failure
+	12,  // 100: omniview.sdk.signals.v1.SignalsPlugin.Describe:input_type -> omniview.sdk.signals.v1.DescribeRequest
+	22,  // 101: omniview.sdk.signals.v1.SignalsPlugin.Query:input_type -> omniview.sdk.signals.v1.QueryRequest
+	44,  // 102: omniview.sdk.signals.v1.SignalsPlugin.Open:input_type -> omniview.sdk.signals.v1.OpenInput
+	52,  // 103: omniview.sdk.signals.v1.SignalsPlugin.Configure:input_type -> omniview.sdk.signals.v1.ConfigureRequest
+	74,  // 104: omniview.sdk.signals.v1.SignalsPlugin.FindSources:input_type -> omniview.sdk.signals.v1.FindSourcesRequest
+	13,  // 105: omniview.sdk.signals.v1.SignalsPlugin.Describe:output_type -> omniview.sdk.signals.v1.Catalog
+	27,  // 106: omniview.sdk.signals.v1.SignalsPlugin.Query:output_type -> omniview.sdk.signals.v1.QueryResponse
+	50,  // 107: omniview.sdk.signals.v1.SignalsPlugin.Open:output_type -> omniview.sdk.signals.v1.OpenOutput
+	60,  // 108: omniview.sdk.signals.v1.SignalsPlugin.Configure:output_type -> omniview.sdk.signals.v1.ConfigureResponse
+	75,  // 109: omniview.sdk.signals.v1.SignalsPlugin.FindSources:output_type -> omniview.sdk.signals.v1.FindSourcesResponse
+	105, // [105:110] is the sub-list for method output_type
+	100, // [100:105] is the sub-list for method input_type
+	100, // [100:100] is the sub-list for extension type_name
+	100, // [100:100] is the sub-list for extension extendee
+	0,   // [0:100] is the sub-list for field type_name
 }
 
 func init() { file_proto_v1_signals_signals_proto_init() }

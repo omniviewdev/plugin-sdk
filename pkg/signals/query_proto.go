@@ -45,10 +45,14 @@ func readWindowToProto(w *ReadWindow) *signalspb.ReadWindow {
 	case w.Range != nil:
 		out.Read = &signalspb.ReadWindow_Range{Range: windowToProto(w.Range)}
 	case w.Rows != nil:
-		out.Read = &signalspb.ReadWindow_Rows{Rows: &signalspb.RowsRead{
+		rows := &signalspb.RowsRead{
 			Since: w.Rows.Since, Until: w.Rows.Until, Limit: int64(w.Rows.Limit), Cursor: w.Rows.Cursor,
 			Order: orderToProto(w.Rows.Order),
-		}}
+		}
+		if w.Rows.Selection != nil {
+			rows.Selection = w.Rows.Selection.ToProto()
+		}
+		out.Read = &signalspb.ReadWindow_Rows{Rows: rows}
 	}
 	return out
 }
@@ -118,11 +122,15 @@ func queryRequestFromProto(m *signalspb.QueryRequest) (QueryRequest, *Error) {
 	if err != nil {
 		return QueryRequest{}, err
 	}
+	window, err := readWindowFromProto(m.GetWindow())
+	if err != nil {
+		return QueryRequest{}, err
+	}
 	return QueryRequest{
 		Connection: m.GetConnection(),
 		Subjects:   subjects,
 		Signals:    nilIfNoStrings(m.GetSignals()),
-		Window:     readWindowFromProto(m.GetWindow()),
+		Window:     window,
 		Recipes:    recipes,
 		Deadline:   time.Duration(m.GetDeadlineNs()),
 		Datasource: m.GetDatasource(),
@@ -158,22 +166,30 @@ func querySubjectFromProto(m *signalspb.QuerySubject) (QuerySubject, *Error) {
 	return QuerySubject{PluginID: m.GetPluginId(), Subject: subjectFromProto(m.GetSubject())}, nil
 }
 
-func readWindowFromProto(m *signalspb.ReadWindow) ReadWindow {
+func readWindowFromProto(m *signalspb.ReadWindow) (ReadWindow, *Error) {
 	switch read := m.GetRead().(type) {
 	case *signalspb.ReadWindow_Current:
 		return ReadWindow{Current: &CurrentRead{
 			At: read.Current.GetAt(), MaxSampleAge: time.Duration(read.Current.GetMaxSampleAgeNs()),
-		}}
+		}}, nil
 	case *signalspb.ReadWindow_Range:
-		return ReadWindow{Range: windowFromProto(read.Range)}
+		return ReadWindow{Range: windowFromProto(read.Range)}, nil
 	case *signalspb.ReadWindow_Rows:
 		rows := read.Rows
-		return ReadWindow{Rows: &RowsRead{
+		out := &RowsRead{
 			Since: rows.GetSince(), Until: rows.GetUntil(), Limit: intOf(rows.GetLimit()), Cursor: rows.GetCursor(),
 			Order: orderFromProto(rows.GetOrder()),
-		}}
+		}
+		if rows.GetSelection() != nil {
+			selection, err := selectionFromProto(rows.GetSelection())
+			if err != nil {
+				return ReadWindow{}, err
+			}
+			out.Selection = &selection
+		}
+		return ReadWindow{Rows: out}, nil
 	default:
-		return ReadWindow{}
+		return ReadWindow{}, nil
 	}
 }
 

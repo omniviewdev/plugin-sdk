@@ -28,6 +28,7 @@
 //   - labels: the labels of a series are the same in two reads of the same source.
 //   - budget: an answer is within the budgets of a read: the rows that it asked for, the points and series that a read
 //     may hold, the bytes of a frame and of a response.
+//   - selection: a logs signal that says it selects rows is read with a selection of no source, and answers no line.
 //   - deadline: with the source held (Fixtures.Hold) past the deadline of the call, in a bubble of testing/synctest,
 //     the call returns with what it has and the status failed for the rest.
 //   - the live session, for a provider that streams: the frames are numbered 1, 2, 3 and carry each table entry once

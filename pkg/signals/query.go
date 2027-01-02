@@ -49,6 +49,10 @@ type RowsRead struct {
 	Cursor string
 	// Order is the order of the rows.
 	Order Order
+	// Selection says which sources of a logs signal are read, as the selection of a session does, and its limit is how
+	// many of them at most. Nil reads the sources of the default rule, or all of them when none is in it. A host gives
+	// one only for a signal whose descriptor says SelectsRows.
+	Selection *Selection
 }
 
 // ReadWindow says what a query reads: exactly one of its members is set.
@@ -95,7 +99,7 @@ type QueryRequest struct {
 // Validate checks the request against its caps, and returns the first refusal as an *Error, or nil. The rule is
 // RuleRequest for a connection, a count or a repeat, RuleSubjectEntry for a subject that is not valid or is of another
 // connection, RuleFieldName for the id of a signal, RuleWindow, RuleCursor, RuleRecipe or RuleDuration for what their
-// names say.
+// names say. A selection of rows is refused by RuleRequest.
 func (r QueryRequest) Validate() error {
 	if err := checkQuery(&r); err != nil {
 		return err
@@ -252,6 +256,11 @@ func checkRowsRead(r *RowsRead) *Error {
 	}
 	if r.Order != OrderNewestFirst && r.Order != OrderOldestFirst {
 		return refuseFrame(RuleWindow, "the order of a read of rows is not an order")
+	}
+	if r.Selection != nil {
+		if err := checkSelection(r.Selection); err != nil {
+			return err
+		}
 	}
 	return refuseText(RuleCursor, "", "the cursor", r.Cursor, MaxCursorBytes)
 }

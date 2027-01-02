@@ -389,7 +389,7 @@ func (c *Client) Configure(
 	}
 	// The unit of the recipe of a preview is of the evaluators, as that of a query's is.
 	if preview := request.Preview; preview != nil && hasUnit(preview.Recipe) {
-		evaluates, err := c.peerEvaluates(ctx, request.Connection)
+		evaluates, err := c.peerSays(ctx, &c.evaluates, request.Connection)
 		if err != nil {
 			return signals.ConfigureResponse{}, err
 		}

@@ -50,6 +50,8 @@ const (
 	RuleDeadline Rule = "deadline"
 	// RuleBudget: an answer is over a budget of a read or of a frame.
 	RuleBudget Rule = "budget"
+	// RuleSelection: a read of rows answers lines of a source that its selection does not cover.
+	RuleSelection Rule = "selection"
 	// RuleOpen: a session does not open, or the provider does not stream what its catalog says it does.
 	RuleOpen Rule = "open"
 	// RuleSequence: the frames of a session are not numbered 1, 2, 3 and so on, or their lines are not those of the

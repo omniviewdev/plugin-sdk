@@ -219,3 +219,54 @@ func TestARowsReadAnswersWithWhatItHasAtItsDeadline(t *testing.T) {
 		require.Zero(t, l.scheduled.Load())
 	})
 }
+
+func TestARowsReadReadsOnlyTheSourcesThatItSelects(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		byDefault := pod("main", map[string]string{"namespace": "ns", "container": "app"})
+		byDefault.Default = true
+		l := tailService(t, newFakeClock(), map[string]string{
+			"a": lines("a", 1, 2), "b": lines("b", 3, 4), "main": lines("main", 5, 6),
+		}, byDefault)
+		read := func(selection *signals.Selection, cursor string) signals.QueryResponse {
+			request := rowsQuery(1, signals.OrderNewestFirst, cursor)
+			request.Window.Rows.Selection = selection
+			if cursor == "" {
+				request.Window.Rows.Limit = 10
+			}
+			resp, err := l.Query(t.Context(), request)
+			require.NoError(t, err)
+			require.NoError(t, resp.Validate())
+			return resp
+		}
+		require.Empty(t, bodiesOf(read(&signals.Selection{}, "")), "a selection of nothing is not the default rule")
+		require.Equal(t, []string{"b 4", "b 3"}, bodiesOf(read(&signals.Selection{Include: []string{"b"}}, "")))
+		where := []signals.DimensionFilter{{Key: "namespace", Values: []string{"ns"}}}
+		all := signals.Selection{Rules: []signals.SourceRule{{Where: where}}, Exclude: []string{"main"}}
+		require.Equal(t, []string{"b 4", "b 3", "a 2", "a 1"}, bodiesOf(read(&all, "")))
+
+		all.Limit = 1
+		limited := read(&all, "")
+		require.Equal(t, []string{"a 2", "a 1"}, bodiesOf(limited), "the first source alone")
+		require.True(t, limited.Frames[0].Meta.Truncated.Truncated, "and the answer says that it is not all")
+	})
+}
+
+func TestACursorIsOfTheSelectionThatItWasMadeWith(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := tailService(t, newFakeClock(), map[string]string{"a": lines("a", 1, 3), "b": lines("b", 4, 6)})
+		request := rowsQuery(1, signals.OrderNewestFirst, "")
+		request.Window.Rows.Selection = &signals.Selection{Include: []string{"a"}}
+		first, err := l.Query(t.Context(), request)
+		require.NoError(t, err)
+		require.Equal(t, []string{"a 3"}, bodiesOf(first))
+
+		request.Window.Rows.Cursor = first.NextCursor
+		second, err := l.Query(t.Context(), request)
+		require.NoError(t, err)
+		require.Equal(t, []string{"a 2"}, bodiesOf(second))
+
+		request.Window.Rows.Selection = &signals.Selection{Include: []string{"a", "b"}}
+		_, err = l.Query(t.Context(), request)
+		require.Error(t, err)
+	})
+}

@@ -103,7 +103,10 @@ func (p *provider) Describe(_ context.Context, r signals.DescribeRequest) (signa
 	pods := signals.Applies{Targets: []signals.Target{{Provider: "kubernetes", Type: "core/v1/Pod"}}}
 	return signals.Catalog{Epoch: "1", Descriptors: []signals.Descriptor{
 		{ID: "svc.cpu", Kind: signals.KindNumeric, Unit: unit.Cores, Display: "CPU", Applies: pods, Source: src},
-		{ID: logsSignal, Kind: signals.KindLogs, Display: "Logs", Applies: pods, Source: src, Stream: true},
+		{
+			ID: logsSignal, Kind: signals.KindLogs, Display: "Logs", Applies: pods, Source: src,
+			Stream: true, SelectsRows: true,
+		},
 	}}, nil
 }
 

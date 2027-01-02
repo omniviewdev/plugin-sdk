@@ -10,6 +10,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strconv"
 	"sync"
@@ -173,7 +174,7 @@ func (t *tailRead) snapshot() (tailHeap, bool) {
 
 // queryDigest names a query, for the cursors that it issues: everything that the query asks, and the answer of a
 // cursor depends on, that is the connection, each subject, the signals, the order, the window and the limit. The
-// cursor of one query is of no other.
+// cursor of one query is of no other. A query that selects its sources says so after the rest.
 func queryDigest(req *signals.QueryRequest) digest {
 	h := sha256.New()
 	rows := req.Window.Rows
@@ -189,6 +190,9 @@ func queryDigest(req *signals.QueryRequest) digest {
 	}
 	writeText(h, string(rows.Order))
 	writeText(h, strconv.FormatInt(rows.Since, 10)+"/"+strconv.FormatInt(rows.Until, 10)+"/"+strconv.Itoa(rows.Limit))
+	if rows.Selection != nil {
+		writeText(h, fmt.Sprintf("%#v", *rows.Selection)) // it holds no map and no pointer, and quotes every text
+	}
 	var out digest
 	copy(out[:], h.Sum(nil))
 	return out
@@ -273,13 +277,14 @@ type tailSource struct {
 }
 
 // Query answers a read of rows of a logs signal: the newest lines across the sources of the subjects, up to the limit
-// of the read, in one logs frame. It reads the sources that the resolver of each subject lists and that are in the
-// default rule (all of them when none is), in the order of their rank and id, tailConcurrency at a time. maxTailSources
-// is the one cap of the read: it reads at most that many sources in all, and calls at most that many resolvers to find
-// them. It asks each source for its last tailScanLines lines, keeps no more than the limit of the read and
-// tailBodyBytes of bodies, and a line that does not fit is for the next page, which the cursor names; the cursor is
-// bound to the query that issued it. A line goes through the same rule as the line of a session. When the deadline of
-// the request passes, a source fails, or a bound of the read is reached, the frame says that it is not all.
+// of the read, in one logs frame. It reads the sources that the resolver of each subject lists and that the selection
+// of the read covers, or without one those in the default rule (all of them when none is), in the order of their rank
+// and id, tailConcurrency at a time. maxTailSources is the one cap of the read, which the limit of a selection lowers:
+// it reads at most that many sources in all, and calls at most that many resolvers to find them. It asks each source
+// for its last tailScanLines lines, keeps no more than the limit of the read and tailBodyBytes of bodies, and a line
+// that does not fit is for the next page, which the cursor names; the cursor is bound to the query that issued it. A
+// line goes through the same rule as the line of a session. When the deadline of the request passes, a source fails, or
+// a bound of the read is reached, the frame says that it is not all.
 //
 //nolint:gocognit // The checks of the request, the deadline and the reads, in the order that they happen.
 func (l *Service) Query(ctx context.Context, req signals.QueryRequest) (signals.QueryResponse, error) {
@@ -298,6 +303,13 @@ func (l *Service) Query(ctx context.Context, req signals.QueryRequest) (signals.
 			return signals.QueryResponse{}, err
 		}
 		read.after = after
+	}
+	var selected *matcher
+	if rows.Selection != nil {
+		var err error
+		if selected, err = compileSelection(*rows.Selection); err != nil {
+			return signals.QueryResponse{}, err
+		}
 	}
 	resources := make([]Resource, len(req.Subjects))
 	for i := range req.Subjects {
@@ -328,7 +340,7 @@ func (l *Service) Query(ctx context.Context, req signals.QueryRequest) (signals.
 		running.Wait()
 	}()
 
-	sources, err := l.findTailSources(rctx, req, resources, read)
+	sources, err := l.findTailSources(rctx, req, resources, selected, read)
 	if err != nil {
 		if hostStopped(ctx) {
 			return signals.QueryResponse{}, context.Cause(ctx)
@@ -361,11 +373,15 @@ func hostStopped(ctx context.Context) bool {
 // findTailSources asks the resolvers of the subjects, in order, for the sources to read, until the one cap of the read
 // is reached.
 func (l *Service) findTailSources(
-	ctx context.Context, req signals.QueryRequest, resources []Resource, read *tailRead,
+	ctx context.Context, req signals.QueryRequest, resources []Resource, selected *matcher, read *tailRead,
 ) ([]tailSource, error) {
+	room := maxTailSources
+	if selected != nil {
+		room = req.Window.Rows.Selection.AppliedLimit(maxTailSources, maxTailSources)
+	}
 	var sources []tailSource
 	for i := range req.Subjects {
-		if len(sources) >= maxTailSources || i >= maxTailSources {
+		if len(sources) >= room || i >= maxTailSources {
 			read.incomplete.Store(true)
 			break
 		}
@@ -373,7 +389,7 @@ func (l *Service) findTailSources(
 		if err != nil {
 			return sources, err
 		}
-		picked, more := l.tailSources(i, &req.Subjects[i], listed.Sources, maxTailSources-len(sources))
+		picked, more := l.tailSources(i, &req.Subjects[i], listed.Sources, selected, room-len(sources))
 		sources = append(sources, picked...)
 		if more {
 			read.incomplete.Store(true)
@@ -385,7 +401,7 @@ func (l *Service) findTailSources(
 // tailSources picks the sources that a read reads, at most room of them, from what a resolver listed, and says whether
 // there were more.
 func (l *Service) tailSources(
-	subject int, origin *signals.QuerySubject, listed []LogSource, room int,
+	subject int, origin *signals.QuerySubject, listed []LogSource, selected *matcher, room int,
 ) ([]tailSource, bool) {
 	if len(listed) > maxExamined {
 		l.dropped.Add(int64(len(listed) - maxExamined))
@@ -398,6 +414,12 @@ func (l *Service) tailSources(
 			continue
 		}
 		seen[listed[i].ID] = struct{}{}
+		if selected != nil {
+			if selected.selected(newEntry(listed[i])) {
+				picked = append(picked, listed[i])
+			}
+			continue
+		}
 		valid = append(valid, listed[i])
 		if listed[i].Default {
 			picked = append(picked, listed[i])
