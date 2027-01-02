@@ -78,14 +78,15 @@ func (s *Scanner) token(i int, first bool) (int, token) {
 			return next, aWord
 		}
 	}
-	end := i + 1
+	end, shared := i+1, byteClass[c]
 	for end < len(s.text) && byteClass[s.text[end]]&isStopByte == 0 {
+		shared &= byteClass[s.text[end]]
 		end++
 	}
 	if next := s.pair(i, end); next > end {
 		return next, aPair
 	}
-	return s.plainWord(i, end), aWord
+	return s.plainWord(i, end, shared&isLetterByte != 0), aWord
 }
 
 // beginsWord reports whether a word begins at text[i] with a byte that is neither a letter nor a digit: a path, a
@@ -119,19 +120,23 @@ func (s *Scanner) timeWord(i int, first bool) int {
 }
 
 // plainWord marks a word that is no key. It returns the index after the word, which for a URL or a path may lie after
-// end.
-func (s *Scanner) plainWord(start, end int) int {
+// end. letters says that it is made of letters alone, as most words are: those are no number, id, address, URL or path.
+func (s *Scanner) plainWord(start, end int, letters bool) int {
 	b := s.text
-	if b[start] == '/' || end-start > len("://") && isURL(b[start:end]) {
+	if !letters && (b[start] == '/' || end-start > len("://") && isURL(b[start:end])) {
 		for end < len(b) && byteClass[b[end]]&isFarByte == 0 {
 			end++
 		}
 	}
 	next := end
-	for end > start+1 && strings.IndexByte(".:,;!?'*)]}", b[end-1]) >= 0 {
+	for !letters && end > start+1 && strings.IndexByte(".:,;!?'*)]}", b[end-1]) >= 0 {
 		end--
 	}
-	switch kind := s.kindOf(b[start:end]); {
+	kind := constant(b[start:end])
+	if !letters {
+		kind = s.kindOf(b[start:end])
+	}
+	switch {
 	case kind != KindText:
 		s.mark(start, end, kind)
 	case s.word == "" && s.r.Level == "" && start < levelWindow && b[start] != '/':

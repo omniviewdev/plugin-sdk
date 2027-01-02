@@ -84,11 +84,8 @@ func (s *Scanner) kindOf(b []byte) Kind {
 		}
 		return KindText
 	case c == 't' || c == 'f' || c == 'n':
-		switch string(b) {
-		case "true", "false":
-			return KindBool
-		case null, "nil":
-			return KindNull
+		if kind := constant(b); kind != KindText {
+			return kind
 		}
 	}
 	switch {
@@ -98,6 +95,17 @@ func (s *Scanner) kindOf(b []byte) Kind {
 		return KindAddress
 	case isURL(b):
 		return KindURL
+	}
+	return KindText
+}
+
+// constant is the kind of a word such as true or null, and KindText for any other.
+func constant(b []byte) Kind {
+	switch string(b) {
+	case "true", "false":
+		return KindBool
+	case null, "nil":
+		return KindNull
 	}
 	return KindText
 }
