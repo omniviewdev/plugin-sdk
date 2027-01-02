@@ -179,6 +179,7 @@ func LogBodyChange(body []byte) int {
 		switch logByteClass[body[i]] {
 		case logPlain:
 			i++
+			i += plainBody(body[i:])
 		case logEsc:
 			n := logSGRLen(body[i:])
 			if n == 0 {
