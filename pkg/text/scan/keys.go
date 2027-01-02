@@ -1,9 +1,7 @@
 package scan
 
-import "strings"
-
 // MaxKeys is the most names that one Keys holds. A field with a new name past it is not listed, so that a log that
-// writes ids as names cannot fill the memory.
+// writes ids as names cannot fill the memory. A level, a time or a message is still taken from it.
 const MaxKeys = 10_000
 
 // KeyID stands for the name of a field in the records that share one Keys.
@@ -45,7 +43,7 @@ func (k *Keys) id(name []byte) (KeyID, bool) {
 	s := string(name)
 	k.ids[s] = id
 	k.names = append(k.names, s)
-	k.roles = append(k.roles, roleOf(s))
+	k.roles = append(k.roles, roleOf(name))
 	return id, true
 }
 
@@ -61,8 +59,26 @@ const (
 	roleMaybeMessage
 )
 
-func roleOf(name string) role {
-	switch strings.ToLower(name) {
+// maxWord is the length of the longest name that has a role, such as severity_text. No word for a level is longer.
+const maxWord = 13
+
+// lowered writes a word of at most maxWord bytes in lower case into low, and returns it.
+func lowered(low *[maxWord]byte, word []byte) []byte {
+	for i, c := range word {
+		if c >= 'A' && c <= 'Z' {
+			c += 'a' - 'A'
+		}
+		low[i] = c
+	}
+	return low[:len(word)]
+}
+
+func roleOf(name []byte) role {
+	if len(name) > maxWord {
+		return roleNone
+	}
+	var low [maxWord]byte
+	switch string(lowered(&low, name)) {
 	case "level", "@level", "lvl", "severity", "loglevel", "log_level", "log.level", "levelname",
 		"severitytext", "severity_text", "@l":
 		return roleLevel

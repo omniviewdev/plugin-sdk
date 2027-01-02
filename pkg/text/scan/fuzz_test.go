@@ -60,7 +60,7 @@ func FuzzScan(f *testing.F) {
 	}
 	for _, line := range []string{
 		"", "{", "[", "'", `{"`, `{"a":`, `{"a":"\`, `{"a":"\u12`, "a=", "a =", `a="`, `a="\"b="\"`,
-		`"a":`, `"a": tru`, "a=),)}]", "\x1b[", "\x1b]0;", "\x1b[38;5;m", "\x1b[38;2;1;m",
+		`"a":`, `"a": tru`, "a=),)}]", "\x1b[", "\x1b]0;", "\x1b[38;5;m", "\x1b[38;2;1;m", "\x1b[38:2:", "\x1b(", "\x1b(B",
 		"x [01/Jan/2027:17:19:02 +0000] \"", "I0101 17:19:02", "Jan  1 17:19:02",
 	} {
 		f.Add([]byte(line))
@@ -84,7 +84,7 @@ func FuzzScan(f *testing.F) {
 
 // values lists the fields of a JSON object in order, as name=value and as encoding/json reads them. The decoder stands
 // after the opening brace.
-func values(t *testing.T, line []byte, d *json.Decoder, base string) []string {
+func values(t *testing.T, line []byte, d *json.Decoder, path string) []string {
 	t.Helper()
 	next := func() json.Token {
 		token, err := d.Token()
@@ -93,14 +93,12 @@ func values(t *testing.T, line []byte, d *json.Decoder, base string) []string {
 	}
 	var out []string
 	for d.More() {
-		name, _ := next().(string)
-		if base != "" {
-			name = base + "." + name
-		}
+		key, _ := next().(string)
+		name := path + key
 		switch v := next().(type) {
 		case json.Delim:
 			if v == '{' {
-				out = append(out, values(t, line, d, name)...)
+				out = append(out, values(t, line, d, name+".")...)
 				continue
 			}
 			start := d.InputOffset() - 1
@@ -128,6 +126,7 @@ func FuzzJSON(f *testing.F) {
 		f.Add(line)
 	}
 	f.Add([]byte(`{"a":"\ud83d\ude00\ud83d x\/\b\f\r\t","b.c":[],"d":{"e":-1.5e+3}}`))
+	f.Add([]byte(`{"":{"level":"error"},"level":"info"}`))
 	f.Fuzz(func(t *testing.T, line []byte) {
 		if !json.Valid(line) || bytes.TrimSpace(line)[0] != '{' {
 			return

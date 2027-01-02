@@ -63,6 +63,7 @@ func levelCases() []levelCase {
 		)
 	}
 	cases = append(cases,
+		levelCase{"a field in an object without a name", `{"":{"level":"error"},"level":"info"}`, severity.Info},
 		levelCase{"klog prefix wins over a word", "I1221 10:00:00.1 1 a.go:1] ERROR returned", severity.Info},
 		levelCase{"klog prefix wins over a level key", "E1221 10:00:00.1 1 a.go:1] level=debug", severity.Error},
 		levelCase{"klog after an escape", "\x1b[32mI1221 10:00:00.123456 1 a.go:1] ok", severity.Info},

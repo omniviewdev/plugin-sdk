@@ -35,7 +35,7 @@ func (s *Scanner) klog() FormatID {
 	}
 	month, dayOf := digits(b[1], b[2]), digits(b[3], b[4])
 	micros, n := clock(b[6:])
-	if n == 0 || dayOf < 1 || dayOf > daysIn(month) {
+	if n == 0 || dayOf < 1 || dayOf > daysIn(leapYear, month) {
 		return ""
 	}
 	n += 6

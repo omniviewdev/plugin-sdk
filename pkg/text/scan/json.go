@@ -79,9 +79,6 @@ func (s *Scanner) key(i int, named bool) (int, bool) {
 	}
 	s.mark(i, end+1, KindKey)
 	if named {
-		if len(s.path) > 0 {
-			s.path = append(s.path, '.')
-		}
 		if name := s.text[i+1 : end]; escaped {
 			s.path = unescape(s.path, name)
 		} else {
@@ -115,6 +112,9 @@ func (s *Scanner) value(i, depth int, named bool) (int, bool) {
 		s.mark(i, end+1, kind)
 		return end + 1, true
 	case '{':
+		if named {
+			s.path = append(s.path, '.')
+		}
 		return s.object(i, depth+1, named)
 	case '[':
 		end, ok := s.list(i, depth+1)
@@ -195,7 +195,11 @@ func (s *Scanner) list(i, depth int) (int, bool) {
 // text for everything but a time and what has a role.
 func (s *Scanner) quoted(name []byte, start, end int, escaped bool) Kind {
 	value := s.ownText(start, end, escaped)
-	kind := s.fieldOf(name, span(start, end), value, s.kindOf(s.r.Bytes(s.text, value)))
+	kind := s.kindOf(s.r.Bytes(s.text, value))
+	if kind == KindNull { // the word, and not the absence of a value
+		kind = KindText
+	}
+	kind = s.fieldOf(name, span(start, end), value, kind)
 	if kind == KindTime || kind > KindMethod || s.cut {
 		return kind
 	}

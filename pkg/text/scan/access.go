@@ -38,7 +38,7 @@ func (s *Scanner) access() FormatID {
 	s.setTime(at)
 	s.accessHead(open)
 	s.mark(open, end+1, KindTime)
-	s.request(request, after)
+	s.request(request, after, escaped)
 	s.r.Message, s.told = s.ownText(request, after, escaped), roleMessage
 	s.mark(status, status+statusLen, s.field([]byte("status"), status, status+statusLen, KindNumber))
 	s.r.Flags |= FlagLevelDerived
@@ -79,7 +79,7 @@ func (s *Scanner) accessHead(end int) {
 }
 
 // request reads a request line. What a client sent instead of one stays text.
-func (s *Scanner) request(start, end int) {
+func (s *Scanner) request(start, end int, escaped bool) {
 	b := s.text[start:end]
 	method := bytes.IndexByte(b, ' ')
 	version := bytes.LastIndex(b, []byte(" HTTP/"))
@@ -91,7 +91,8 @@ func (s *Scanner) request(start, end int) {
 	s.mark(start, method, s.field([]byte("method"), start, method, KindMethod))
 	path := min(method+1, start+version)
 	version += start
-	s.mark(path, version, s.field([]byte("path"), path, version, KindPath))
+	value := s.ownText(path, version, escaped)
+	s.mark(path, version, s.fieldOf([]byte("path"), span(path, version), value, KindPath))
 	s.mark(version+1, end, s.field([]byte("protocol"), version+1, end, KindText))
 }
 

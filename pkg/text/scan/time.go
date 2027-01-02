@@ -1,6 +1,7 @@
 package scan
 
 import (
+	"math"
 	"strconv"
 	"time"
 )
@@ -16,8 +17,8 @@ const (
 	dateLen  = len("2006-01-02")
 	clockLen = len("15:04:05")
 	monthLen = len("Jan")
-	// yearDays is the length of a year for finding the nearest one.
-	yearDays = 365
+	// leapYear is a year that has every day.
+	leapYear = 2000
 
 	decimal = 10
 )
@@ -66,7 +67,7 @@ func (s *Scanner) timeAt(b []byte, i int) (instant, int, bool) {
 // dated reads the clock and the zone that follow a date of n bytes. It returns the length of it all, and 0 when the
 // numbers make no date.
 func dated(b []byte, year, month, dayOf, n int) (instant, int) {
-	if year < 0 || month < 1 || dayOf < 1 || dayOf > daysIn(month) {
+	if year < 0 || month < 1 || dayOf < 1 || dayOf > daysIn(year, month) {
 		return instant{}, 0
 	}
 	if n+clockLen >= len(b) || b[n] != 'T' && b[n] != ' ' && b[n] != ':' && b[n] != 't' {
@@ -92,7 +93,7 @@ func (s *Scanner) yearless(b []byte) (instant, int) {
 		tens = '0'
 	}
 	m, d := month(b), digits(tens, b[5])
-	if m == 0 || d < 1 || d > daysIn(m) || b[n] != ' ' {
+	if m == 0 || d < 1 || d > daysIn(leapYear, m) || b[n] != ' ' {
 		return instant{}, 0
 	}
 	micros, length := clock(b[n+1:])
@@ -102,21 +103,28 @@ func (s *Scanner) yearless(b []byte) (instant, int) {
 	return s.nearest(m, d, micros), n + 1 + length
 }
 
-// nearest returns the time of a date without a year, in the year that brings it closest to s.Near.
+// nearest returns the time of a date without a year, in the year that brings it closest to s.Near. The last day of
+// February may be in none of the years around it.
 func (s *Scanner) nearest(month, dayOf int, micros int64) instant {
+	t := instant{}
 	if s.Near == 0 {
-		return instant{}
+		return t
 	}
-	year := time.UnixMicro(s.Near).UTC().Year()
-	at := date(year, month, dayOf) + micros
-	const half = yearDays / 2 * day
-	switch {
-	case at-s.Near > half:
-		at = date(year-1, month, dayOf) + micros
-	case s.Near-at > half:
-		at = date(year+1, month, dayOf) + micros
+	const surely = 182 * day // no other year comes closer than that
+	year, distance := time.UnixMicro(s.Near).UTC().Year(), int64(math.MaxInt64)
+	for _, y := range [...]int{year, year - 1, year + 1} {
+		if distance <= surely {
+			break
+		}
+		if dayOf > daysIn(y, month) {
+			continue
+		}
+		at := date(y, month, dayOf) + micros
+		if d := max(at-s.Near, s.Near-at); d < distance {
+			t.micros, distance = at, d
+		}
 	}
-	return instant{micros: at, zoned: false}
+	return t
 }
 
 // clock reads hh:mm:ss with an optional fraction. It returns its length, 0 when b does not begin with one.
@@ -169,7 +177,7 @@ func zone(b []byte) (int64, int, bool) {
 	case len(tail) >= len("00") && digits(tail[0], tail[1]) >= 0:
 		m, end = digits(tail[0], tail[1]), end+len("00")
 	}
-	if h < 0 || m < 0 || end < len(b) && isWordByte(b[end]) {
+	if h < 0 || h > 23 || m < 0 || m > 59 || end < len(b) && isWordByte(b[end]) {
 		return 0, 0, false
 	}
 	offset := int64(h)*hour + int64(m)*minute
@@ -247,11 +255,14 @@ func date(year, month, dayOf int) int64 {
 	return time.Date(year, time.Month(month), dayOf, 0, 0, 0, 0, time.UTC).UnixMicro()
 }
 
-// daysIn returns the days of a month in a leap year, and 0 when there is no such month.
-func daysIn(month int) int {
+// daysIn returns the days of a month, and 0 when there is no such month.
+func daysIn(year, month int) int {
 	days := [...]int{0, 31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31}
 	if month < 0 || month >= len(days) {
 		return 0
+	}
+	if month == 2 && (year%4 != 0 || year%100 == 0 && year%400 != 0) {
+		return days[month] - 1
 	}
 	return days[month]
 }

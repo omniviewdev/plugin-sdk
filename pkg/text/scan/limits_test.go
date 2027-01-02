@@ -66,27 +66,33 @@ func TestNamesAreBounded(t *testing.T) {
 	for i := range scan.MaxKeys {
 		s.Scan(fmt.Appendf(nil, `{"id%d":1}`, i), r)
 	}
-	line := []byte(`{"level":"error","id7":"old"}`)
+	line := []byte(`{"level":"error","id7":"old","msg":"failed","time":"2027-01-01T17:19:02Z"}`)
 	s.Scan(line, r)
 	require.Equal(t, scan.MaxKeys, keys.Len())
 	require.Len(t, r.Fields, 1, "a name that is known is still listed")
 	require.NotZero(t, r.Flags&scan.FlagCut)
+	require.Equal(t, severity.Error, r.Level, "what a field says of the line is still read")
+	require.Equal(t, "failed", string(r.Bytes(line, r.Message)))
+	require.NotZero(t, r.Time)
 }
 
 func TestHiddenCharactersAreFlagged(t *testing.T) {
+	long := strings.Repeat("a", scan.MaxLine)
 	for line, want := range map[string]bool{
-		"plain\ttext":                false,
-		"café, 日本語　and €":            false,
-		"👍🏽 done":                    false,
-		"bell \a":                    true,
-		"delete \x7f":                true,
-		"returns\rover":              true,
-		"reversed \u202etxt.exe":     true,
-		"zero\u200bwidth":            true,
-		"not UTF-8 \xff":             true,
-		"line\u2028separator":        true,
-		"\x1b[31mred\x1b[0m":         false,
-		"\x1b[31mred\x1b[0m bell \a": true,
+		"plain\ttext":                     false,
+		"café, 日本語　and €":                 false,
+		"👍🏽 done":                         false,
+		"bell \a":                         true,
+		"delete \x7f":                     true,
+		"returns\rover":                   true,
+		"reversed \u202etxt.exe":          true,
+		"zero\u200bwidth":                 true,
+		"not UTF-8 \xff":                  true,
+		"line\u2028separator":             true,
+		"\x1b[31mred\x1b[0m":              false,
+		"\x1b[31mred\x1b[0m bell \a":      true,
+		"\x1b[31m" + long + "aa\x1b[0m":   false,
+		"\x1b[31m" + long + "aa\x1b[0m\a": true,
 	} {
 		r, _ := read(line)
 		require.Equal(t, want, r.Flags&scan.FlagHidden != 0, "%q", line)

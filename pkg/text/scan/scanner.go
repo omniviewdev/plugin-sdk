@@ -142,15 +142,18 @@ func (s *Scanner) fieldOf(name []byte, at Range, value Text, kind Kind) Kind {
 		return KindNone
 	}
 	id, ok := s.keys.id(name)
-	if !ok {
+	var as role
+	if ok {
+		s.r.Fields = append(s.r.Fields, Field{Key: id, At: at, Value: value, Kind: kind})
+		as = s.keys.roles[id]
+	} else {
 		s.r.Flags |= FlagCut
+		as = roleOf(name)
+	}
+	if as == roleNone {
 		return kind
 	}
-	s.r.Fields = append(s.r.Fields, Field{Key: id, At: at, Value: value, Kind: kind})
-	if s.keys.roles[id] == roleNone {
-		return kind
-	}
-	return s.apply(s.keys.roles[id], value, kind)
+	return s.apply(as, value, kind)
 }
 
 // apply takes what the field says about the line.

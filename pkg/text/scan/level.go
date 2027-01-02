@@ -6,7 +6,7 @@ const (
 	// levelWindow is how many bytes of a text are read for a level word that no field names.
 	levelWindow = 256
 	// maxLevelWord is the length of the longest word that names a step: informational.
-	maxLevelWord = 13
+	maxLevelWord = maxWord
 	minLevelWord = 3
 )
 
@@ -29,14 +29,8 @@ func levelOf(word []byte) (severity.Severity, bool) {
 	if len(word) < minLevelWord || len(word) > maxLevelWord {
 		return "", false
 	}
-	var low [maxLevelWord]byte
-	for i, c := range word {
-		if c >= 'A' && c <= 'Z' {
-			c += 'a' - 'A'
-		}
-		low[i] = c
-	}
-	switch string(low[:len(word)]) {
+	var low [maxWord]byte
+	switch string(lowered(&low, word)) {
 	case "info":
 		return severity.Info, true
 	case "error":

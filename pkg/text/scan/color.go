@@ -119,6 +119,11 @@ func escapeEnd(line []byte, i int) int {
 		case end+1 < len(line) && line[end+1] == '\\':
 			return end + len(`\`) + 1
 		}
+	default: // such as ESC ( B, which picks a set of characters
+		rest := bytes.TrimLeft(line[i:], "!\"#$%&'()*+,-./")
+		if end := len(line) - len(rest); end > i && len(rest) > 0 && rest[0] >= 0x30 && rest[0] <= 0x7e {
+			return end + 1
+		}
 	}
 	return i
 }
@@ -141,7 +146,7 @@ const (
 func (st *Style) set(codes []byte) {
 	for more := true; more; {
 		var n int
-		n, codes, more = parameter(codes)
+		n, codes, more = parameter(codes, bytes.HasPrefix(codes, []byte("38:")) || bytes.HasPrefix(codes, []byte("48:")))
 		switch {
 		case n == 0:
 			*st = Style{}
@@ -172,6 +177,8 @@ func (st *Style) set(codes []byte) {
 }
 
 // pick sets a color by the last digit of its number: one of the first eight, one that the next numbers say, or none.
+// Those numbers stand between semicolons, as 38;2;1;2;3, or between colons, as 38:2:1:2:3 or 38:2::1:2:3, where the
+// number of a color space may come first.
 func pick(color *Color, n int, codes []byte, more bool) ([]byte, bool) {
 	if n < sgrColors {
 		*color = PaletteColor | Color(n) //nolint:gosec // Below 8.
@@ -181,33 +188,41 @@ func pick(color *Color, n int, codes []byte, more bool) ([]byte, bool) {
 		*color = 0
 		return codes, more
 	}
-	n, codes, more = parameter(codes)
+	n, codes, more = parameter(codes, true)
 	size := 0
 	switch n {
 	case sgrPalette:
 		size, *color = 1, PaletteColor
 	case sgrTrue:
 		size, *color = 3, TrueColor
+		if group, _, _ := bytes.Cut(codes, []byte{';'}); bytes.Count(group, []byte{':'}) == size {
+			_, codes, more = parameter(codes, true)
+		}
 	}
 	var value Color
 	for range size {
-		n, codes, more = parameter(codes)
+		n, codes, more = parameter(codes, true)
 		value = value<<8 | Color(n&0xff) //nolint:mnd // One byte of the color.
 	}
 	*color |= value
 	return codes, more
 }
 
-// parameter reads the first number of a color code. It returns -1 for what is no number, and whether more follow.
-func parameter(codes []byte) (int, []byte, bool) {
-	first, rest, more := codes, []byte(nil), false
-	if i := bytes.IndexByte(codes, ';'); i >= 0 {
-		first, rest, more = codes[:i], codes[i+1:], true
+// parameter reads the first number of a color code, up to a semicolon, or up to a colon too. It returns -1 for what is
+// no number, and whether more follow.
+func parameter(codes []byte, colons bool) (int, []byte, bool) {
+	end := 0
+	for end < len(codes) && codes[end] != ';' && (codes[end] != ':' || !colons) {
+		end++
 	}
-	if len(first) > len("255") {
-		return -1, rest, more
+	n := -1
+	if end <= len("255") {
+		n = number(codes[:end])
 	}
-	return number(first), rest, more
+	if end == len(codes) {
+		return n, nil, false
+	}
+	return n, codes[end+1:], true
 }
 
 // color turns the places in the text that was read into places in the line. It splits the spans where the style
@@ -318,10 +333,15 @@ func firstOdd(line []byte) int {
 // isControl reports whether c is a control character other than a tab.
 func isControl(c byte) bool { return c < ' ' && c != '\t' || c == unicode.MaxASCII }
 
-// hidden reports whether the line holds a character that a person cannot see, or bytes that are not UTF-8.
+// hidden reports whether the line holds a character that a person cannot see, or bytes that are not UTF-8. An escape
+// sequence is none of them.
 func hidden(line []byte) bool {
 	for i := 0; i < len(line); {
 		if c := line[i]; c < utf8.RuneSelf {
+			if c == esc {
+				i = escapeEnd(line, i)
+				continue
+			}
 			if isControl(c) {
 				return true
 			}
