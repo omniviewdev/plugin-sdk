@@ -1,6 +1,7 @@
 package query_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -40,7 +41,9 @@ func parseCases() []parseCase {
 		{"  a\t\u00a0b ", query.And{a, b}, "a b"},
 		{"a AND b", query.And{a, b}, "a b"},
 		{"a OR b", query.Or{a, b}, ""},
-		{"a b OR c", query.Or{query.And{a, b}, c}, "(a b) OR c"},
+		{"a b OR c", query.Or{query.And{a, b}, c}, ""},
+		{"(a b) OR c", query.Or{query.And{a, b}, c}, "a b OR c"},
+		{"(a OR b) OR c", query.Or{query.Or{a, b}, c}, ""},
 		{"(a b) c", query.And{query.And{a, b}, c}, ""},
 		{"a (b OR c)", query.And{a, query.Or{b, c}}, ""},
 		{"((a))", a, "a"},
@@ -99,6 +102,7 @@ func parseCases() []parseCase {
 		{"//", query.Text("//"), `"//"`},
 
 		{`pattern:"retrying payment <_> in <_>"`, query.Pattern("retrying payment <_> in <_>"), ""},
+		{"pattern:(a OR b) c", query.And{query.Or{query.Pattern("a"), query.Pattern("b")}, c}, `pattern:("a" OR "b") c`},
 		{`-pattern:x`, query.Not{Node: query.Pattern("x")}, `-pattern:"x"`},
 	}
 }
@@ -151,6 +155,7 @@ func TestAnErrorSaysWhere(t *testing.T) {
 		"status:()":           {"()", "There is nothing between these brackets"},
 		"status:((500))":      {"(", "Put a value here"},
 		`/order-(\d+/`:        {`/order-(\d+/`, "This regular expression is not valid: missing closing )"},
+		"a \xff b":            {"a \xff b", "This search is not valid UTF-8"},
 		`pattern:>"<_> done"`: {`"<_> done"`, "A pattern can't be more or less than another one"},
 	} {
 		t.Run(text, func(t *testing.T) {
@@ -164,6 +169,28 @@ func TestAnErrorSaysWhere(t *testing.T) {
 			require.Nil(t, got.Root)
 			require.NotEmpty(t, got.Tokens)
 		})
+	}
+}
+
+// What a tree prints can be longer than what was read, and it must be read again.
+func TestTheLimitsHoldForWhatATreePrints(t *testing.T) {
+	_, err := query.Parse(`"` + strings.Repeat(`\q `, 5_000) + `"`)
+	require.EqualError(t, err, "This search is too long")
+
+	nested := "a b OR c"
+	for range 32 {
+		nested = "(" + nested + ") d OR e"
+	}
+	for _, text := range []string{
+		nested,
+		strings.Repeat("(", 63) + "pattern:(a OR b)" + strings.Repeat(" c)", 63),
+		strings.Repeat("NOT ", 63) + "a",
+	} {
+		got, gotErr := query.Parse(text)
+		require.NoError(t, gotErr)
+		again, againErr := query.Parse(got.Root.String())
+		require.NoError(t, againErr)
+		require.Equal(t, got.Root, again.Root)
 	}
 }
 

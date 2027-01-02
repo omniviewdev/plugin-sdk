@@ -3,6 +3,7 @@ package query
 import (
 	"bytes"
 	"regexp"
+	"regexp/syntax"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -12,13 +13,16 @@ import (
 
 // Options say how the texts and the regular expressions of a search are found. By default they are found in any case
 // and inside words. They do not touch the fields, whose values are compared as they are.
+//
+// WholeWords finds a text only where no letter, digit or underscore stands right beside one of its own, and a regular
+// expression only where none stands right beside the match.
 type Options struct {
 	MatchCase  bool
 	WholeWords bool
 }
 
-// Matcher tests lines against one search. It is safe for concurrent use, and it allocates nothing
-// of its own. Go's regexp now and then does.
+// Matcher tests lines against one search. It is safe for concurrent use, and it allocates nothing of its own but for a
+// rare line, such as one that is a single letter over and over. Go's regexp now and then does.
 type Matcher struct{ root clause }
 
 // verdict is what a clause says of a line. maybe is the answer while the fields of the line are not known.
@@ -132,11 +136,11 @@ func (c noneOf) test(line []byte, r *scan.Record, keys *scan.Keys) verdict {
 	return -c.clause.test(line, r, keys)
 }
 
-// textClause finds a text in the line. The line must hold needle, which is quick to find, and match the expression,
-// each where there is one.
+// textClause finds a text in the line. The line must hold needle and folded, which are quick to find, and match the
+// expression, each where there is one.
 type textClause struct {
 	needle     []byte
-	fold       bool // needle is in lower case and is found in any
+	folded     *foldedText
 	expression *regexp.Regexp
 }
 
@@ -144,25 +148,22 @@ func (c *textClause) test(line []byte, r *scan.Record, _ *scan.Keys) verdict {
 	if r != nil {
 		line = r.Readable(line)
 	}
-	if c.fold {
-		if indexFold(line, c.needle) < 0 {
-			return no
-		}
-	} else if !bytes.Contains(line, c.needle) {
+	if c.folded != nil && !c.folded.in(line) || !bytes.Contains(line, c.needle) {
 		return no
 	}
 	return say(c.expression == nil || c.expression.Match(line))
 }
 
 func compileText(text string, options Options) (clause, error) {
-	c := &textClause{needle: []byte(text), fold: false, expression: nil}
+	c := &textClause{needle: nil, folded: nil, expression: nil}
 	expression := ""
-	if !options.MatchCase {
-		if isASCII(text) {
-			c.needle, c.fold = []byte(strings.ToLower(text)), true
-		} else {
-			c.needle, expression = nil, regexp.QuoteMeta(text)
-		}
+	switch {
+	case options.MatchCase || text == "":
+		c.needle = []byte(text)
+	case isASCII(text):
+		c.folded = newFoldedText(text)
+	default:
+		expression = regexp.QuoteMeta(text)
 	}
 	if options.WholeWords {
 		expression = wholeWords(text)
@@ -178,16 +179,20 @@ func compileText(text string, options Options) (clause, error) {
 	return c, err
 }
 
-// wholeWords returns the expression that finds the text with no letter, digit or underscore right beside one of its
-// own.
+// The expressions for what stands on both sides of a whole word. \b knows only the letters of ASCII.
+const (
+	beforeWord = `(?:^|[^\pL\pN_])`
+	afterWord  = `(?:$|[^\pL\pN_])`
+)
+
+// wholeWords returns the expression that finds the text as Options.WholeWords says.
 func wholeWords(text string) string {
-	const other = `[^\pL\pN_]`
 	expression := regexp.QuoteMeta(text)
 	if first, _ := utf8.DecodeRuneInString(text); inWord(first) {
-		expression = "(?:^|" + other + ")" + expression
+		expression = beforeWord + expression
 	}
 	if last, _ := utf8.DecodeLastRuneInString(text); inWord(last) {
-		expression += "(?:$|" + other + ")"
+		expression += afterWord
 	}
 	return expression
 }
@@ -197,47 +202,114 @@ func inWord(r rune) bool {
 }
 
 func compileRegex(expression string, options Options) (clause, error) {
-	if options.WholeWords {
-		expression = `\b(?:` + expression + `)\b`
-	}
 	if !options.MatchCase {
 		expression = "(?i)" + expression
 	}
+	if options.WholeWords {
+		tree, err := syntax.Parse(expression, syntax.Perl)
+		if err != nil {
+			return nil, err
+		}
+		// It is printed anew, because a \Q that nothing ends would quote what follows it.
+		expression = beforeWord + "(?:" + tree.String() + ")" + afterWord
+	}
 	re, err := regexp.Compile(expression)
-	return &textClause{needle: nil, fold: false, expression: re}, err
+	return &textClause{needle: nil, folded: nil, expression: re}, err
 }
 
 func isASCII(s string) bool {
 	return strings.IndexFunc(s, func(r rune) bool { return r >= utf8.RuneSelf }) < 0
 }
 
-// indexFold returns where text, which is ASCII in lower case, stands in b in any case, and -1 when it does not.
-func indexFold(b, text []byte) int {
-	if len(text) == 0 {
-		return 0
+// The two characters outside ASCII that are a letter of ASCII in another case, as unicode.SimpleFold has it.
+const (
+	longS  = "\u017f"
+	kelvin = "\u212a"
+)
+
+// foldedText is a text in ASCII that is found in any case.
+type foldedText struct {
+	low []byte // the text in lower case
+	// rare is where the letter stands that logs hold least of. A line is searched for that one first.
+	rare int
+	// others are the characters outside ASCII that are one of the letters of the text.
+	others [][]byte
+}
+
+func newFoldedText(text string) *foldedText {
+	const letters = "etaoinsrhldcumfpgwybvkxjqz" // from the most common one to the least
+	t := &foldedText{low: []byte(strings.ToLower(text)), rare: 0, others: nil}
+	for i, c := range t.low {
+		if strings.IndexByte(letters, c) > strings.IndexByte(letters, t.low[t.rare]) {
+			t.rare = i
+		}
 	}
-	low := text[0]
+	if bytes.IndexByte(t.low, 's') >= 0 {
+		t.others = append(t.others, []byte(longS))
+	}
+	if bytes.IndexByte(t.low, 'k') >= 0 {
+		t.others = append(t.others, []byte(kelvin))
+	}
+	return t
+}
+
+// in reports whether b holds the text, which is not empty.
+func (t *foldedText) in(b []byte) bool {
+	low := t.low[t.rare]
 	up := low
+	// The next place of the rare letter in each case, from the place that is looked at. len(b) is none.
+	nextLow, nextUp := next(b, 0, low), len(b)
 	if low >= 'a' && low <= 'z' {
 		up = low - 'a' + 'A'
+		nextUp = next(b, 0, up)
 	}
-	// The next place of the first letter in each case, from the place that is looked at. len(b) is none.
-	nextLow, nextUp := next(b, 0, low), next(b, 0, up)
-	for {
+	const enough = 8 // how often a byte is compared before it is cheaper to fold the line
+	for left := enough * len(b); ; {
 		i := min(nextLow, nextUp)
-		if i+len(text) > len(b) {
-			return -1
+		start := i - t.rare
+		if start+len(t.low) > len(b) {
+			break
 		}
-		if equalFold(b[i:i+len(text)], text) {
-			return i
+		if start >= 0 {
+			n := commonStart(b[start:], t.low)
+			if n == len(t.low) {
+				return true
+			}
+			if left -= n; left < 0 { // a text that repeats itself, in a line that does too
+				return t.inFolded(b)
+			}
 		}
 		if nextLow == i {
 			nextLow = next(b, i+1, low)
-		}
-		if nextUp == i {
+		} else {
 			nextUp = next(b, i+1, up)
 		}
 	}
+	for _, other := range t.others {
+		if bytes.Contains(b, other) {
+			return t.inFolded(b)
+		}
+	}
+	return false
+}
+
+// inFolded is in by way of a copy of b in lower case. Its time grows with the length of b alone.
+func (t *foldedText) inFolded(b []byte) bool {
+	folded := make([]byte, 0, len(b))
+	for i := 0; i < len(b); {
+		switch rest := b[i:]; {
+		case bytes.HasPrefix(rest, []byte(longS)):
+			folded = append(folded, 's')
+			i += len(longS)
+		case bytes.HasPrefix(rest, []byte(kelvin)):
+			folded = append(folded, 'k')
+			i += len(kelvin)
+		default:
+			folded = append(folded, lower(b[i]))
+			i++
+		}
+	}
+	return bytes.Contains(folded, t.low)
 }
 
 func next(b []byte, from int, c byte) int {
@@ -247,16 +319,21 @@ func next(b []byte, from int, c byte) int {
 	return len(b)
 }
 
-func equalFold(b, low []byte) bool {
-	for i, c := range b {
-		if c >= 'A' && c <= 'Z' {
-			c += 'a' - 'A'
-		}
-		if c != low[i] {
-			return false
+// commonStart returns how many bytes b and low, which is no longer, have in common at their start, in any case of b.
+func commonStart(b, low []byte) int {
+	for i, c := range low {
+		if lower(b[i]) != c {
+			return i
 		}
 	}
-	return true
+	return len(low)
+}
+
+func lower(c byte) byte {
+	if c >= 'A' && c <= 'Z' {
+		c += 'a' - 'A'
+	}
+	return c
 }
 
 func compileField(n Field) (clause, error) {

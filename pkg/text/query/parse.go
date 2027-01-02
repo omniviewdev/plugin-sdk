@@ -47,10 +47,17 @@ func (e *Error) Error() string { return e.Message }
 // Parse reads a search. Its error is an *Error, the first one from the left, and the tokens are good beside it, so that
 // a search can be colored while it is typed.
 func Parse(text string) (Query, error) {
-	if len(text) > maxLength {
-		all := at(0, len(text))
+	const tooLong = "This search is too long"
+	all := at(0, len(text))
+	refuse := func(message string) (Query, error) {
 		tokens := []scan.Span{{Range: all, Kind: scan.KindText, Style: 0}}
-		return Query{Root: nil, Tokens: tokens}, &Error{At: all, Message: "This search is too long"}
+		return Query{Root: nil, Tokens: tokens}, &Error{At: all, Message: message}
+	}
+	switch {
+	case len(text) > maxLength:
+		return refuse(tooLong)
+	case !utf8.ValidString(text):
+		return refuse("This search is not valid UTF-8")
 	}
 	p := parser{text: text, i: 0, depth: 0, tokens: nil, err: nil}
 	root := p.or()
@@ -61,6 +68,10 @@ func Parse(text string) (Query, error) {
 	}
 	if p.err != nil {
 		return Query{Root: nil, Tokens: p.tokens}, p.err
+	}
+	// The tree may print more than was written, as a backslash in quotes becomes two, and that must be read again.
+	if root != nil && len(root.String()) > maxLength {
+		return Query{Root: nil, Tokens: p.tokens}, &Error{At: all, Message: tooLong}
 	}
 	return Query{Root: root, Tokens: p.tokens}, nil
 }

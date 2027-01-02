@@ -84,29 +84,46 @@ func (n And) String() string { return join(n, " ") }
 // String returns the parts with OR between them. Values of one field share its name, as in status:(500 OR 503).
 func (n Or) String() string {
 	name, ok := n.sameField()
-	if !ok {
-		return join(n, " OR ")
-	}
-	values := make([]string, len(n))
+	parts := make([]string, len(n))
 	for i, part := range n {
-		if field, isField := part.(Field); isField {
-			values[i] = field.value()
+		if ok {
+			_, parts[i] = fieldOf(part)
+		} else if and, isAnd := part.(And); isAnd {
+			parts[i] = and.String() // OR binds less than a space
+		} else {
+			parts[i] = inBrackets(part)
 		}
 	}
-	return keyText(name) + ":(" + strings.Join(values, " OR ") + ")"
+	all := strings.Join(parts, " OR ")
+	if ok {
+		return keyText(name) + ":(" + all + ")"
+	}
+	return all
 }
 
 // sameField returns the name of the field that every part is about.
 func (n Or) sameField() (string, bool) {
 	name := ""
 	for i, part := range n {
-		field, ok := part.(Field)
-		if !ok || i > 0 && field.Name != name {
+		field, value := fieldOf(part)
+		if value == "" || i > 0 && field != name {
 			return "", false
 		}
-		name = field.Name
+		name = field
 	}
 	return name, len(n) > 1
+}
+
+// fieldOf returns the two sides of the colon of a Field or a Pattern. They are empty for another node.
+func fieldOf(n Node) (string, string) {
+	switch n := n.(type) {
+	case Field:
+		return n.Name, n.value()
+	case Pattern:
+		return fieldPattern, quote(string(n))
+	case And, Or, Not, Text, Regex:
+	}
+	return "", ""
 }
 
 // String returns the part with a dash before it.

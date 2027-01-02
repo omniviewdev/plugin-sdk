@@ -5,7 +5,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"unicode"
 	"unicode/utf8"
 
 	"github.com/stretchr/testify/require"
@@ -118,20 +117,20 @@ func FuzzMatch(f *testing.F) {
 		"I0101 17:19:02.113456       1 a.go:1] \"Finished syncing\" key=\"shop/web\" took=\"2ms\"",
 		`192.0.2.10 - - [01/Jan/2027:17:19:02 +0000] "GET /a HTTP/1.1" 404 12 "-" "curl/8.5.0" 0.003`,
 		"2027-01-01 17:19:02 ERROR cannot open a file",
+		"état: 3 \u212a, ma\u017fse",
 	}
 	for i, text := range []string{
 		"payment", "-payment", "payment OR error", "status:>=404", "took:>200ms", "size:<1MB", "path:/a*", "tag:b",
 		`empty:""`, "level:>=warn", "level:*", "level:30", `/\d+ in/`, `pattern:"retrying payment <_> in <_>"`,
-		"-(status:502 took:*)", "client:*.2.*", "duration:<1s", "caller:a.go:1", "user:(ann OR bob)", "k",
+		"-(status:502 took:*)", "client:*.2.*", "duration:<1s", "caller:a.go:1", "user:(ann OR bob)", "k", "masse", "ÉTAT",
 	} {
 		f.Add(text, lines[i%len(lines)])
 		f.Add(text, lines[(i+1)%len(lines)])
 	}
 	f.Fuzz(func(t *testing.T, text, line string) {
 		q, err := query.Parse(text)
-		// The slow way folds more letters, such as the sign for kelvin, and replaces bytes that are not UTF-8.
-		ascii := strings.IndexFunc(line+text, func(r rune) bool { return r > unicode.MaxASCII }) < 0
-		if err != nil || !ascii || strings.Contains(line, "\x1b") || !utf8.ValidString(line) {
+		// The slow way replaces bytes that are not UTF-8.
+		if err != nil || strings.Contains(line, "\x1b") || !utf8.ValidString(line) {
 			return
 		}
 		keys, r := scan.NewKeys(), new(scan.Record)

@@ -1,6 +1,7 @@
 package query_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -146,14 +147,40 @@ func TestOptions(t *testing.T) {
 		{"état", "un état", exact, true},
 		{"état", "l'état est", whole, true},
 		{"tat", "un état", whole, false},
+		{"kelvin", "273 \u212aelvin", either, true}, // the sign for kelvin
+		{"kelvin", "273 \u212aelvin", exact, false},
+		{"273 k", "273 \u212a", either, true},
+		{"assess", "a\u017f\u017fe\u017fs", either, true}, // the long s
+		{"sum", "\u017fum", either, true},
+		{"sum", "\u015fum", either, false},
+		{"\u212a", "3 k", either, true},
 		{`/time\w*/`, "a Timeout", either, true},
 		{`/time\w*/`, "a Timeout", exact, false},
 		{`/time/`, "a Timeout", whole, false},
 		{`/time|date/`, "the date", whole, true},
+		{`/état/`, "un état", whole, true},
+		{`/tat/`, "un état", whole, false},
+		{`/\[time\]/`, "at [time]", whole, true},
+		{`/\Qtime/`, "at time", whole, true},
+		{`/\Qtime/`, "a timeout", whole, false},
+		{`/(?-i:Time)/`, "at time", whole, false},
 		{"user:Ann", "user=ann", either, false},
 	} {
 		got := matches(t, tc.search, tc.line, tc.options)
 		require.Equal(t, tc.want, got, "%s on %q with %+v", tc.search, tc.line, tc.options)
+	}
+}
+
+// A text whose start comes back inside it must not hide a match that begins there.
+func TestATextThatRepeatsItselfIsFound(t *testing.T) {
+	ones := strings.Repeat("1", 50)
+	for _, text := range []string{"aab", "abab", "abacabad", "aaaa", "sks", ones + "2", ones + "k", "k" + ones} {
+		for _, before := range []string{"", "a", "aa", "ab", "aba", "abacaba", "sk", "\u017fk", ones + ones + ones} {
+			require.True(t, matches(t, text, before+strings.ToUpper(text), query.Options{}), "%s after %s", text, before)
+			cut := before + text[:len(text)-1]
+			want := strings.Contains(strings.ReplaceAll(cut, "\u017f", "s"), text)
+			require.Equal(t, want, matches(t, text, cut, query.Options{}), "%s in %s", text, cut)
+		}
 	}
 }
 
@@ -225,6 +252,13 @@ func BenchmarkMatch(b *testing.B) {
 			}
 		})
 	}
+	b.Run("repeats", func(b *testing.B) {
+		m, long := compiled(b, strings.Repeat("1", 2_000)+"2", query.Options{}), []byte(strings.Repeat("1", scan.MaxLine))
+		b.ReportAllocs()
+		for b.Loop() {
+			m.MayMatch(long)
+		}
+	})
 	// Most lines do not match, and this is what it saves not to read them.
 	rare := compiled(b, "refused http.status:>=500", query.Options{})
 	b.Run("text-before-scan", func(b *testing.B) {
